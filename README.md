@@ -6,8 +6,9 @@ calendar, diet, fitness, beauty care, and cross-module insights).
 
 Built as a **modular monolith** with NestJS + TypeScript, PostgreSQL, and Redis.
 This repository is being built phase-by-phase; **Phase 1 (scaffolding &
-foundations)**, **Phase 2 (database schema & shared data layer)**, and
-**Phase 3 (authentication, profile & account lifecycle)** are complete.
+foundations)** through **Phase 7 (dashboard, daily tips & offline sync)** are
+implemented. **Phase 8 (calendar, journal, mood & sleep)** is the next planned
+build phase.
 
 ---
 
@@ -18,9 +19,9 @@ foundations)**, **Phase 2 (database schema & shared data layer)**, and
 | Runtime / language | Node.js 20+, TypeScript (strict)                   |
 | Framework          | NestJS (Express platform)                          |
 | Database           | PostgreSQL 16 via Prisma ORM + migrations           |
-| Cache / queues     | Redis 7, BullMQ (account purge + data export jobs) |
+| Cache / queues     | Redis 7, BullMQ (account purge, data export, notifications) |
 | Auth               | JWT access + rotating/revocable refresh tokens, Google Sign-In, argon2id |
-| Push               | FCM (Android) + Web Push/VAPID (browser), Phase 4  |
+| Push               | FCM (Android) + Web Push/VAPID (browser), console fallback |
 | Logging            | pino (structured JSON) via `nestjs-pino`           |
 | API docs           | OpenAPI/Swagger, auto-generated from decorators    |
 | Config             | `@nestjs/config` + **zod** validation at boot      |
@@ -42,15 +43,20 @@ src/
 ├─ health/                  # /health (liveness) + /ready (DB+Redis readiness)
 └─ modules/
    ├─ auth/                 # signup/login/Google, JWT rotation, RBAC guards (Phase 3)
-   ├─ users/                 # profile, data export, self-service deletion (Phase 3)
-   └─ cycles, water, notifications, dashboard, calendar, journal,
-      mood-sleep, diet, fitness, beauty, insights, sync   # later phases
+   ├─ users/                # profile, data export, self-service deletion (Phase 3)
+   ├─ notifications/        # category registry, scheduling, delivery, prefs (Phase 4)
+   ├─ cycles/               # period/symptom logs, predictions, calendar, stats (Phase 5)
+   ├─ water/                # goals, logs, gamification, history (Phase 6)
+   ├─ dashboard/            # card aggregation + short cache (Phase 7)
+   ├─ sync/                 # batched offline sync + change cursor (Phase 7)
+   └─ calendar, journal, mood-sleep, diet, fitness,
+      beauty, insights      # later phases
 ```
 
-Every product module lives under `src/modules/<name>/`. Auth and Users are fully
-implemented (Phase 3); the rest are placeholders so the full architecture is
-visible from day one — each is filled in by a later phase (see
-`backend-build-prompts.md`).
+Every product module lives under `src/modules/<name>/`. Auth, Users,
+Notifications, Cycles, Water, Dashboard, and Sync are implemented. Calendar,
+Journal, Mood/Sleep, Diet, Fitness, Beauty, and Insights are currently module
+shells reserved for later phases (see `backend-build-prompts.md`).
 
 ### Conventions
 
@@ -95,6 +101,46 @@ visible from day one — each is filled in by a later phase (see
   the account (cascade-deletes every related row) after the configured SLA.
   `GET /users/me/export` enqueues and awaits a BullMQ job that fans out to a
   registry of `DataExporter`s (one per module) and returns the combined JSON.
+
+---
+
+## Notifications engine
+
+- **Category registry:** modules register `NotificationCategoryDefinition`s
+  (key, default enabled/frequency, quiet-hours policy) via the same
+  factory-array extension pattern as `DataExporter`s. The 7 categories named
+  in the Phase 4 spec (`water_reminder`, `period_approaching`,
+  `ovulation_window`, `journal_reminder`, `routine_reminder`,
+  `repurchase_reminder`, `custom_event_reminder`) are pre-registered — later
+  phases add their own instead of editing this list.
+- **Scheduling** (`NotificationsService.schedule/cancel/rescheduleForUser`,
+  the engine's internal service-to-service API) supports two modes: a
+  recurring **local time** (`"08:00"` + IANA timezone, computed DST-safe via
+  `luxon` — see `next-fire-calculator.service.ts`) for daily reminders, or an
+  absolute **`fireAt`** UTC instant for one-off, event-anchored reminders
+  (e.g. a calendar reminder). Every public method is fire-and-forget by
+  contract — it never throws, so a caller's core write path can't fail
+  because the engine (or Redis) had a problem.
+- Scheduling is keyed by `(userId, category, referenceId)` — singleton
+  categories (water, period, ...) omit `referenceId`; categories with many
+  concurrent instances per user (routine/repurchase/custom-event reminders)
+  supply one, so re-scheduling replaces rather than duplicates.
+- **Quiet hours** (default 22:00–07:00 local, overridable per category) are
+  re-evaluated fresh at fire time against the user's *current* profile
+  timezone — never decided at schedule time. `suppress` drops that firing
+  (logged, schedule still advances); `defer` re-enqueues delivery for exactly
+  quiet-hours-end.
+- **Delivery** fans out to every registered FCM token / Web Push
+  subscription via a common `PushChannelAdapter` interface; a user with none
+  registered still gets one `console`-channel log entry, so firing is always
+  observable. Both real adapters no-op (log only) when their keys are absent,
+  mirroring Google Sign-In's graceful-degradation pattern from Phase 3.
+- **Resilience:** BullMQ's own `attempts`/`backoff` covers infrastructure
+  hiccups (the job handler throwing); an individual channel's delivery
+  failure is caught and logged without retrying (retrying a dead FCM token
+  doesn't help) or failing the job. Jobs that exhaust their attempts land in
+  BullMQ's failed set (`removeOnFail: false`) — that's this engine's
+  dead-letter queue.
 
 ---
 
@@ -225,11 +271,11 @@ This backend is built in ordered phases (see
 
 1. **Scaffolding & foundations** ✅
 2. **Database schema & shared data layer** ✅
-3. **Auth, profile & account lifecycle** ✅ (this phase)
-4. Notifications engine
-5. Menstrual tracker
-6. Water tracker + gamification
-7. Dashboard, daily tips & offline sync
-8. Calendar, journal, mood & sleep
+3. **Auth, profile & account lifecycle** ✅
+4. **Notifications engine (centralized)** ✅
+5. **Menstrual tracker** ✅
+6. **Water tracker + gamification** ✅
+7. **Dashboard, daily tips & offline sync** ✅ (current checkpoint)
+8. Calendar, journal, mood & sleep (next)
 9. Diet, fitness, beauty & insights
 10. Security hardening, privacy, testing & deployment
