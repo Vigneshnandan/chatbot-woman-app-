@@ -4,18 +4,18 @@ import {
   HealthIndicator,
   HealthIndicatorResult,
 } from '@nestjs/terminus';
-import { DatabaseService } from '../../infra/database/database.service';
+import { PrismaService } from '../../infra/prisma/prisma.service';
 
-/** Terminus health indicator that pings Postgres via the shared pool. */
+/** Terminus health indicator that pings Postgres via the shared Prisma client. */
 @Injectable()
 export class PostgresHealthIndicator extends HealthIndicator {
-  constructor(private readonly database: DatabaseService) {
+  constructor(private readonly prisma: PrismaService) {
     super();
   }
 
   async isHealthy(key: string): Promise<HealthIndicatorResult> {
     try {
-      await this.database.ping();
+      await this.prisma.ping();
       return this.getStatus(key, true);
     } catch (err) {
       throw new HealthCheckError(

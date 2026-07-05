@@ -9,7 +9,7 @@ import { AUTH_THROTTLER } from './common/constants';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { buildLoggerParams } from './common/logger/logger.config';
 import { RequestIdMiddleware } from './common/middleware/request-id.middleware';
-import { DatabaseModule } from './infra/database/database.module';
+import { PrismaModule } from './infra/prisma/prisma.module';
 import { RedisModule } from './infra/redis/redis.module';
 import { HealthModule } from './health/health.module';
 
@@ -64,7 +64,7 @@ import { SyncModule } from './modules/sync/sync.module';
     }),
 
     // Shared infrastructure.
-    DatabaseModule,
+    PrismaModule,
     RedisModule,
     HealthModule,
 

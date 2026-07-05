@@ -6,7 +6,7 @@ calendar, diet, fitness, beauty care, and cross-module insights).
 
 Built as a **modular monolith** with NestJS + TypeScript, PostgreSQL, and Redis.
 This repository is being built phase-by-phase; **Phase 1 (scaffolding &
-foundations)** is complete.
+foundations)** and **Phase 2 (database schema & shared data layer)** are complete.
 
 ---
 
@@ -16,7 +16,7 @@ foundations)** is complete.
 | ------------------ | -------------------------------------------------- |
 | Runtime / language | Node.js 20+, TypeScript (strict)                   |
 | Framework          | NestJS (Express platform)                          |
-| Database           | PostgreSQL 16                                       |
+| Database           | PostgreSQL 16 via Prisma ORM + migrations           |
 | Cache / queues     | Redis 7 (BullMQ from Phase 4)                       |
 | Auth               | JWT access + rotating refresh tokens (Phase 3)     |
 | Push               | FCM (Android) + Web Push/VAPID (browser), Phase 4  |
@@ -151,10 +151,22 @@ traffic in a load balancer.
 
 ## Database & migrations
 
-The full schema and migrations land in **Phase 2**. Phase 1 provisions the
-Postgres 16 container and a shared connection pool used by the readiness probe;
-no application tables exist yet. Migration and seed commands will be documented
-here once Phase 2 introduces the ORM layer.
+Schema, migrations, and seed data are managed with **Prisma**
+([`prisma/schema.prisma`](../prisma/schema.prisma)). See
+[`docs/data-model.md`](docs/data-model.md) for the full schema rationale — the
+unified time-series log pattern every module builds on, and the offline-sync
+idempotency contract.
+
+```bash
+npm run prisma:migrate    # create + apply a new migration in dev
+npm run prisma:deploy     # apply pending migrations only (CI/prod)
+npm run prisma:seed       # seed RBAC roles + ~30 daily tips (idempotent)
+npm run prisma:studio     # browse the DB in Prisma Studio
+npx prisma migrate reset  # drop, recreate, migrate, and reseed from empty
+```
+
+The Prisma Client is regenerated automatically on `npm install`
+(`postinstall`) and after every migration.
 
 ---
 
@@ -176,8 +188,8 @@ structured to be CI-ready (see Phase 10 for the full GitHub Actions pipeline).
 This backend is built in ordered phases (see
 [`backend-build-prompts.md`](backend-build-prompts.md)):
 
-1. **Scaffolding & foundations** ✅ (this phase)
-2. Database schema & shared data layer
+1. **Scaffolding & foundations** ✅
+2. **Database schema & shared data layer** ✅ (this phase)
 3. Auth, profile & account lifecycle
 4. Notifications engine
 5. Menstrual tracker
