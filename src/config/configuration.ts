@@ -66,6 +66,25 @@ export const pushConfig = registerAs('push', () => ({
   },
 }));
 
+export const authConfig = registerAs('auth', () => ({
+  google: {
+    clientId: env.GOOGLE_CLIENT_ID,
+    enabled: Boolean(env.GOOGLE_CLIENT_ID),
+  },
+  passwordReset: {
+    ttlMinutes: env.PASSWORD_RESET_TTL_MINUTES,
+    urlBase: env.PASSWORD_RESET_URL_BASE,
+  },
+  accountDeletionSlaDays: env.ACCOUNT_DELETION_SLA_DAYS,
+}));
+
+export const loginThrottleConfig = registerAs('loginThrottle', () => ({
+  maxAttempts: env.LOGIN_MAX_ATTEMPTS,
+  attemptWindowSeconds: env.LOGIN_ATTEMPT_WINDOW_SECONDS,
+  lockoutBaseSeconds: env.LOGIN_LOCKOUT_BASE_SECONDS,
+  lockoutMaxSeconds: env.LOGIN_LOCKOUT_MAX_SECONDS,
+}));
+
 export const configFactories = [
   appConfig,
   logConfig,
@@ -75,4 +94,6 @@ export const configFactories = [
   corsConfig,
   rateLimitConfig,
   pushConfig,
+  authConfig,
+  loginThrottleConfig,
 ];

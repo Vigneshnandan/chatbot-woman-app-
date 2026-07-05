@@ -25,10 +25,19 @@ services:
       RATE_LIMIT_LIMIT: ${RATE_LIMIT_LIMIT:-120}
       AUTH_RATE_LIMIT_TTL: ${AUTH_RATE_LIMIT_TTL:-60}
       AUTH_RATE_LIMIT_LIMIT: ${AUTH_RATE_LIMIT_LIMIT:-10}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      PASSWORD_RESET_TTL_MINUTES: ${PASSWORD_RESET_TTL_MINUTES:-30}
+      PASSWORD_RESET_URL_BASE: ${PASSWORD_RESET_URL_BASE:-http://localhost:5173/reset-password}
+      ACCOUNT_DELETION_SLA_DAYS: ${ACCOUNT_DELETION_SLA_DAYS:-30}
+      LOGIN_MAX_ATTEMPTS: ${LOGIN_MAX_ATTEMPTS:-5}
+      LOGIN_ATTEMPT_WINDOW_SECONDS: ${LOGIN_ATTEMPT_WINDOW_SECONDS:-900}
+      LOGIN_LOCKOUT_BASE_SECONDS: ${LOGIN_LOCKOUT_BASE_SECONDS:-30}
+      LOGIN_LOCKOUT_MAX_SECONDS: ${LOGIN_LOCKOUT_MAX_SECONDS:-3600}
     volumes:
       # Live-reload source while keeping container node_modules.
       - ./src:/app/src
       - ./test:/app/test
+      - ./prisma:/app/prisma
       - /app/node_modules
     depends_on:
       postgres:

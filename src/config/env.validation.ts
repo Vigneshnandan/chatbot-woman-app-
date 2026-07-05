@@ -63,6 +63,29 @@ export const envSchema = z.object({
   VAPID_PUBLIC_KEY: z.string().optional().default(''),
   VAPID_PRIVATE_KEY: z.string().optional().default(''),
   VAPID_SUBJECT: z.string().optional().default(''),
+
+  // --- Google Sign-In -------------------------------------------------------
+  // Optional: absent => POST /auth/google responds 503 (not configured) rather
+  // than crashing at boot.
+  GOOGLE_CLIENT_ID: z.string().optional().default(''),
+
+  // --- Password reset ---------------------------------------------------------
+  PASSWORD_RESET_TTL_MINUTES: z.coerce.number().int().positive().default(30),
+  // Base URL the (console/dev, later SMTP) mailer builds the reset link
+  // against; the raw single-use token is appended as a `?token=` query param.
+  PASSWORD_RESET_URL_BASE: z
+    .string()
+    .url()
+    .default('http://localhost:5173/reset-password'),
+
+  // --- Account lifecycle (Phase 3 self-service deletion) -----------------------
+  ACCOUNT_DELETION_SLA_DAYS: z.coerce.number().int().positive().default(30),
+
+  // --- Login brute-force protection (per-IP and per-account, in Redis) --------
+  LOGIN_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
+  LOGIN_ATTEMPT_WINDOW_SECONDS: z.coerce.number().int().positive().default(900),
+  LOGIN_LOCKOUT_BASE_SECONDS: z.coerce.number().int().positive().default(30),
+  LOGIN_LOCKOUT_MAX_SECONDS: z.coerce.number().int().positive().default(3600),
 });
 
 export type Env = z.infer<typeof envSchema>;

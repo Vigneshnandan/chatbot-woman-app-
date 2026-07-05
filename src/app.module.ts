@@ -11,9 +11,12 @@ import { buildLoggerParams } from './common/logger/logger.config';
 import { RequestIdMiddleware } from './common/middleware/request-id.middleware';
 import { PrismaModule } from './infra/prisma/prisma.module';
 import { RedisModule } from './infra/redis/redis.module';
+import { QueueModule } from './infra/queue/queue.module';
+import { AuditLogModule } from './infra/audit/audit-log.module';
 import { HealthModule } from './health/health.module';
 
-// Feature modules (mostly placeholders in Phase 1 — see each module's doc).
+// Feature modules (auth/users implemented in Phase 3; the rest are
+// placeholders — see each module's doc for its target phase).
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
 import { CyclesModule } from './modules/cycles/cycles.module';
@@ -66,6 +69,8 @@ import { SyncModule } from './modules/sync/sync.module';
     // Shared infrastructure.
     PrismaModule,
     RedisModule,
+    QueueModule,
+    AuditLogModule,
     HealthModule,
 
     // Feature modules.

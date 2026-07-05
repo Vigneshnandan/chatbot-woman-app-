@@ -52,7 +52,9 @@ model User {
 
   profile   UserProfile?
   roles     UserRole[]
-  refreshTokens RefreshToken[]
+  refreshTokens       RefreshToken[]
+  passwordResetTokens PasswordResetToken[]
+  auditLogs           AuditLog[]
 
   periodLogs         PeriodLog[]
   symptomLogs        SymptomLog[]
@@ -124,6 +126,51 @@ model RefreshToken {
   @@index([userId])
   @@index([familyId])
   @@map("refresh_tokens")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Only the hash of the raw token/link value is ever stored — the raw value
+  // exists only in the (dev/console, later SMTP) email itself.
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz
+  // Single-use: set once consumed by POST /auth/reset-password: a token with
+  // usedAt already set is rejected even if not yet expired.
+  usedAt    DateTime? @map("used_at") @db.Timestamptz
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
+enum AuditAction {
+  signup
+  login
+  login_failed
+  logout
+  logout_all
+  password_change
+  password_reset_requested
+  password_reset_completed
+  google_account_linked
+  account_deletion_requested
+  data_export_requested
+}
+
+model AuditLog {
+  id        String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String      @map("user_id") @db.Uuid
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  action    AuditAction
+  ipAddress String?     @map("ip_address")
+  userAgent String?     @map("user_agent")
+  metadata  Json?
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([userId, createdAt])
+  @@map("audit_logs")
 }
 
 model Role {

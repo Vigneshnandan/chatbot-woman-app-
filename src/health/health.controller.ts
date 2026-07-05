@@ -6,6 +6,7 @@ import {
   HealthCheckService,
 } from '@nestjs/terminus';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Public } from '../common/decorators/public.decorator';
 import { PostgresHealthIndicator } from './indicators/postgres.health';
 import { RedisHealthIndicator } from './indicators/redis.health';
 
@@ -17,10 +18,12 @@ import { RedisHealthIndicator } from './indicators/redis.health';
  * - `/ready` is a *readiness* probe: are all dependencies (Postgres, Redis)
  *   reachable? Load balancers use it to decide whether to route traffic.
  *
- * Both skip rate limiting so probes are never throttled.
+ * Both skip rate limiting and are `@Public()` — orchestrators can't
+ * authenticate, and these endpoints carry no sensitive data.
  */
 @ApiTags('health')
 @SkipThrottle()
+@Public()
 @Controller()
 export class HealthController {
   constructor(

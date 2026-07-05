@@ -6,7 +6,8 @@ calendar, diet, fitness, beauty care, and cross-module insights).
 
 Built as a **modular monolith** with NestJS + TypeScript, PostgreSQL, and Redis.
 This repository is being built phase-by-phase; **Phase 1 (scaffolding &
-foundations)** and **Phase 2 (database schema & shared data layer)** are complete.
+foundations)**, **Phase 2 (database schema & shared data layer)**, and
+**Phase 3 (authentication, profile & account lifecycle)** are complete.
 
 ---
 
@@ -17,8 +18,8 @@ foundations)** and **Phase 2 (database schema & shared data layer)** are complet
 | Runtime / language | Node.js 20+, TypeScript (strict)                   |
 | Framework          | NestJS (Express platform)                          |
 | Database           | PostgreSQL 16 via Prisma ORM + migrations           |
-| Cache / queues     | Redis 7 (BullMQ from Phase 4)                       |
-| Auth               | JWT access + rotating refresh tokens (Phase 3)     |
+| Cache / queues     | Redis 7, BullMQ (account purge + data export jobs) |
+| Auth               | JWT access + rotating/revocable refresh tokens, Google Sign-In, argon2id |
 | Push               | FCM (Android) + Web Push/VAPID (browser), Phase 4  |
 | Logging            | pino (structured JSON) via `nestjs-pino`           |
 | API docs           | OpenAPI/Swagger, auto-generated from decorators    |
@@ -37,16 +38,19 @@ src/
 ├─ config/                  # zod-validated env + namespaced typed config
 ├─ common/                  # cross-cutting: request-id, error envelope, logger,
 │                           #   throttle decorator, shared DTOs
-├─ infra/                   # shared datastore clients (Postgres pool, Redis)
+├─ infra/                   # shared clients: Prisma, Redis, BullMQ, audit log
 ├─ health/                  # /health (liveness) + /ready (DB+Redis readiness)
-└─ modules/                 # one folder per product module (auth, users, cycles,
-                            #   water, notifications, dashboard, calendar, journal,
-                            #   mood-sleep, diet, fitness, beauty, insights, sync)
+└─ modules/
+   ├─ auth/                 # signup/login/Google, JWT rotation, RBAC guards (Phase 3)
+   ├─ users/                 # profile, data export, self-service deletion (Phase 3)
+   └─ cycles, water, notifications, dashboard, calendar, journal,
+      mood-sleep, diet, fitness, beauty, insights, sync   # later phases
 ```
 
-Every product module lives under `src/modules/<name>/`. Most are placeholders in
-Phase 1 so the full architecture is visible from day one; each is filled in by a
-later phase (see `backend-build-prompts.md`).
+Every product module lives under `src/modules/<name>/`. Auth and Users are fully
+implemented (Phase 3); the rest are placeholders so the full architecture is
+visible from day one — each is filled in by a later phase (see
+`backend-build-prompts.md`).
 
 ### Conventions
 
@@ -60,6 +64,37 @@ later phase (see `backend-build-prompts.md`).
 - **Config safety:** the app **refuses to start** with missing/invalid env vars.
 - **Privacy:** secrets/PII redacted from logs; unexpected errors never leak
   internals to clients.
+
+---
+
+## Authentication
+
+- **Every route is authenticated by default.** `JwtAuthGuard` is a global
+  guard (registered from `AuthModule`, not `AppModule` — Nest treats
+  `APP_GUARD` as global regardless of which module declares it); opt a route
+  out explicitly with `@Public()`.
+- **Access tokens** are short-lived JWTs (roles embedded, default 15m).
+  **Refresh tokens** are opaque random secrets, hashed (SHA-256) and stored in
+  `refresh_tokens` — the DB row is always the source of truth for validity.
+- **Rotation + reuse detection:** every refresh rotates the token (old one
+  revoked, new one issued, linked via `rotated_from_id`). Presenting an
+  already-rotated (or already-revoked) token is treated as theft: the whole
+  token *family* is revoked in one atomic, race-safe update.
+- **RBAC:** `@Roles('admin')` + `RolesGuard` check the roles embedded in the
+  access token. Only the seeded `user` role exists for MVP, but the mechanism
+  is in place.
+- **Brute-force protection:** `@AuthThrottle()` applies a strict per-IP bucket
+  to every `/auth/*` route; `LoginThrottleService` additionally tracks
+  per-account failures in Redis with exponential-backoff lockout, checked
+  *before* any password verification.
+- **Google Sign-In / FCM / VAPID all degrade gracefully** when unconfigured
+  (`GOOGLE_CLIENT_ID` / FCM keys / VAPID keys absent) — the relevant endpoint
+  responds `503` rather than the process crashing at boot.
+- **Account lifecycle:** `DELETE /users/me` soft-deletes immediately and
+  revokes every session, then schedules a BullMQ delayed job that hard-purges
+  the account (cascade-deletes every related row) after the configured SLA.
+  `GET /users/me/export` enqueues and awaits a BullMQ job that fans out to a
+  registry of `DataExporter`s (one per module) and returns the combined JSON.
 
 ---
 
@@ -189,8 +224,8 @@ This backend is built in ordered phases (see
 [`backend-build-prompts.md`](backend-build-prompts.md)):
 
 1. **Scaffolding & foundations** ✅
-2. **Database schema & shared data layer** ✅ (this phase)
-3. Auth, profile & account lifecycle
+2. **Database schema & shared data layer** ✅
+3. **Auth, profile & account lifecycle** ✅ (this phase)
 4. Notifications engine
 5. Menstrual tracker
 6. Water tracker + gamification
