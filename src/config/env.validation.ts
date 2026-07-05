@@ -1,0 +1,90 @@
+import { z } from 'zod';
+
+/**
+ * Canonical schema for every environment variable the app consumes.
+ *
+ * This is validated once, at boot (see {@link validateEnv}). If anything is
+ * missing or malformed the process exits before the Nest application is ever
+ * constructed — we never run in a half-configured state.
+ */
+
+const booleanString = z
+  .enum(['true', 'false'])
+  .transform((value) => value === 'true');
+
+const commaSeparatedList = z.string().transform((value) =>
+  value
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0),
+);
+
+export const envSchema = z.object({
+  // --- Core ---------------------------------------------------------------
+  NODE_ENV: z
+    .enum(['development', 'test', 'production'])
+    .default('development'),
+  PORT: z.coerce.number().int().positive().default(3000),
+
+  // --- Logging ------------------------------------------------------------
+  LOG_LEVEL: z
+    .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+    .default('info'),
+  LOG_PRETTY: booleanString.default('false'),
+
+  // --- Datastores ---------------------------------------------------------
+  DATABASE_URL: z.string().url(),
+  REDIS_URL: z.string().url(),
+
+  // --- JWT ----------------------------------------------------------------
+  // Secrets must be non-trivial; enforce a minimum length so a placeholder
+  // like "secret" cannot ship to any environment.
+  JWT_ACCESS_SECRET: z.string().min(32),
+  JWT_REFRESH_SECRET: z.string().min(32),
+  JWT_ACCESS_TTL: z.string().default('15m'),
+  JWT_REFRESH_TTL: z.string().default('30d'),
+
+  // --- CORS ---------------------------------------------------------------
+  CORS_ORIGINS: commaSeparatedList.default('http://localhost:3000'),
+
+  // --- Rate limiting ------------------------------------------------------
+  RATE_LIMIT_TTL: z.coerce.number().int().positive().default(60),
+  RATE_LIMIT_LIMIT: z.coerce.number().int().positive().default(120),
+  AUTH_RATE_LIMIT_TTL: z.coerce.number().int().positive().default(60),
+  AUTH_RATE_LIMIT_LIMIT: z.coerce.number().int().positive().default(10),
+
+  // --- Firebase Cloud Messaging (Android push) ----------------------------
+  // Optional: absent keys => console/no-op push adapter is used.
+  FCM_PROJECT_ID: z.string().optional().default(''),
+  FCM_CLIENT_EMAIL: z.string().optional().default(''),
+  FCM_PRIVATE_KEY: z.string().optional().default(''),
+
+  // --- Web Push (VAPID) ---------------------------------------------------
+  VAPID_PUBLIC_KEY: z.string().optional().default(''),
+  VAPID_PRIVATE_KEY: z.string().optional().default(''),
+  VAPID_SUBJECT: z.string().optional().default(''),
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+/**
+ * Validate `process.env` against {@link envSchema}. Called by the Nest
+ * ConfigModule `validate` hook. On failure it throws with a readable,
+ * multi-line list of every offending variable so boot failures are diagnosable.
+ */
+export function validateEnv(config: Record<string, unknown>): Env {
+  const result = envSchema.safeParse(config);
+
+  if (!result.success) {
+    const issues = result.error.issues
+      .map(
+        (issue) => `  - ${issue.path.join('.') || '(root)'}: ${issue.message}`,
+      )
+      .join('\n');
+    throw new Error(
+      `Invalid environment configuration. Fix the following and restart:\n${issues}`,
+    );
+  }
+
+  return result.data;
+}

@@ -1,0 +1,100 @@
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { LoggerModule } from 'nestjs-pino';
+
+import { AppConfigModule } from './config/app-config.module';
+import { AUTH_THROTTLER } from './common/constants';
+import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
+import { buildLoggerParams } from './common/logger/logger.config';
+import { RequestIdMiddleware } from './common/middleware/request-id.middleware';
+import { DatabaseModule } from './infra/database/database.module';
+import { RedisModule } from './infra/redis/redis.module';
+import { HealthModule } from './health/health.module';
+
+// Feature modules (mostly placeholders in Phase 1 — see each module's doc).
+import { AuthModule } from './modules/auth/auth.module';
+import { UsersModule } from './modules/users/users.module';
+import { CyclesModule } from './modules/cycles/cycles.module';
+import { WaterModule } from './modules/water/water.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
+import { DashboardModule } from './modules/dashboard/dashboard.module';
+import { CalendarModule } from './modules/calendar/calendar.module';
+import { JournalModule } from './modules/journal/journal.module';
+import { MoodSleepModule } from './modules/mood-sleep/mood-sleep.module';
+import { DietModule } from './modules/diet/diet.module';
+import { FitnessModule } from './modules/fitness/fitness.module';
+import { BeautyModule } from './modules/beauty/beauty.module';
+import { InsightsModule } from './modules/insights/insights.module';
+import { SyncModule } from './modules/sync/sync.module';
+
+@Module({
+  imports: [
+    // Config first — everything else depends on validated env.
+    AppConfigModule,
+
+    // Structured JSON logging (pino) wired to the request-id correlation.
+    LoggerModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: buildLoggerParams,
+    }),
+
+    // Rate limiting: a permissive global bucket plus a stricter named `auth`
+    // bucket applied to sensitive routes via the @AuthThrottle() decorator.
+    // NOTE: default in-memory storage is per-instance. For horizontal scaling
+    // (see global principles) swap in a Redis-backed ThrottlerStorage — the
+    // shared RedisService is already available for that upgrade.
+    ThrottlerModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => {
+        const global = config.getOrThrow<{ ttl: number; limit: number }>(
+          'rateLimit.global',
+        );
+        const auth = config.getOrThrow<{ ttl: number; limit: number }>(
+          'rateLimit.auth',
+        );
+        return {
+          throttlers: [
+            { name: 'default', ttl: global.ttl * 1000, limit: global.limit },
+            { name: AUTH_THROTTLER, ttl: auth.ttl * 1000, limit: auth.limit },
+          ],
+        };
+      },
+    }),
+
+    // Shared infrastructure.
+    DatabaseModule,
+    RedisModule,
+    HealthModule,
+
+    // Feature modules.
+    AuthModule,
+    UsersModule,
+    CyclesModule,
+    WaterModule,
+    NotificationsModule,
+    DashboardModule,
+    CalendarModule,
+    JournalModule,
+    MoodSleepModule,
+    DietModule,
+    FitnessModule,
+    BeautyModule,
+    InsightsModule,
+    SyncModule,
+  ],
+  providers: [
+    // Envelope every error uniformly.
+    { provide: APP_FILTER, useClass: AllExceptionsFilter },
+    // Enforce rate limiting globally (default bucket) unless a route opts out
+    // or into the auth bucket.
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+  ],
+})
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    // Correlation id must run before anything that logs.
+    consumer.apply(RequestIdMiddleware).forRoutes('*');
+  }
+}
