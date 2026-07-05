@@ -66,15 +66,20 @@ model User {
   exerciseLogs       ExerciseLog[]
   stepLogs           StepLog[]
   journalEntries     JournalEntry[]
+  journalLock        JournalLock?
+  journalLockSessions JournalLockSession[]
   beautyRoutines     BeautyRoutine[]
   routineSteps       RoutineStep[]
   routineCompletions RoutineCompletion[]
   productPurchases   ProductPurchase[]
   calendarEvents     CalendarEvent[]
+  calendarDailyNotes CalendarDailyNote[]
 
   notificationPreferences  NotificationPreference[]
   scheduledNotifications   ScheduledNotification[]
   notificationDeliveryLogs NotificationDeliveryLog[]
+  deviceTokens             DeviceToken[]
+  pushSubscriptions        PushSubscription[]
 
   streaks UserStreak[]
 
@@ -95,6 +100,8 @@ model UserProfile {
   // by CHECK constraints appended in the migration (10-90 / 1-15 days).
   avgCycleLength  Int       @default(28) @map("avg_cycle_length")
   avgPeriodLength Int       @default(5) @map("avg_period_length")
+  // Stored in milliliters; GET /water/goal converts to the user's unit system.
+  waterGoalMl     Int?      @map("water_goal_ml")
   heightCm        Decimal?  @map("height_cm") @db.Decimal(5, 2)
   weightKg        Decimal?  @map("weight_kg") @db.Decimal(5, 2)
   timezone        String    @default("UTC")
@@ -256,6 +263,7 @@ model PeriodLog {
 
   @@unique([userId, clientGeneratedId])
   @@index([userId, occurredAt])
+  @@index([userId, updatedAt])
   @@map("period_logs")
 }
 
@@ -296,6 +304,7 @@ model WaterLog {
 
   @@unique([userId, clientGeneratedId])
   @@index([userId, occurredAt])
+  @@index([userId, updatedAt])
   @@map("water_logs")
 }
 
@@ -318,6 +327,7 @@ model MoodLog {
 
   @@unique([userId, clientGeneratedId])
   @@index([userId, occurredAt])
+  @@index([userId, updatedAt])
   @@map("mood_logs")
 }
 
@@ -467,6 +477,30 @@ model JournalEntry {
   @@map("journal_entries")
 }
 
+model JournalLock {
+  userId       String   @id @map("user_id") @db.Uuid
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pinHash      String   @map("pin_hash")
+  failedAttempts Int    @default(0) @map("failed_attempts")
+  lockedUntil  DateTime? @map("locked_until") @db.Timestamptz
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("journal_locks")
+}
+
+model JournalLockSession {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique @map("token_hash")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([userId, expiresAt])
+  @@map("journal_lock_sessions")
+}
+
 // ==============================================================================
 // Beauty care (Phase 9)
 // ==============================================================================
@@ -581,6 +615,20 @@ model CalendarEvent {
   @@map("calendar_events")
 }
 
+model CalendarDailyNote {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  localDate DateTime @map("local_date") @db.Date
+  note      String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@unique([userId, localDate])
+  @@index([userId, localDate])
+  @@map("calendar_daily_notes")
+}
+
 // ==============================================================================
 // Notifications engine (Phase 4)
 // ==============================================================================
@@ -621,6 +669,11 @@ model ScheduledNotification {
   userId              String                      @map("user_id") @db.Uuid
   user                User                        @relation(fields: [userId], references: [id], onDelete: Cascade)
   category            String
+  // Distinguishes multiple concurrent instances of the same category for the
+  // same user — e.g. one `custom_event_reminder` per calendar event, one
+  // `routine_reminder` per routine. Singleton-per-user categories (water,
+  // period, ovulation, journal) simply leave this at its default "".
+  referenceId         String                      @default("") @map("reference_id")
   // User-local fire time (e.g. "08:00"); recurrence semantics documented in
   // docs/data-model.md. nextFireAt is the computed UTC instant, recomputed
   // whenever the user's profile timezone changes (Phase 4).
@@ -635,6 +688,7 @@ model ScheduledNotification {
 
   deliveryLogs NotificationDeliveryLog[]
 
+  @@unique([userId, category, referenceId])
   @@index([userId])
   @@index([nextFireAt])
   @@index([userId, category])
@@ -660,7 +714,9 @@ model NotificationDeliveryLog {
   scheduledNotificationId  String?                    @map("scheduled_notification_id") @db.Uuid
   scheduledNotification    ScheduledNotification?     @relation(fields: [scheduledNotificationId], references: [id], onDelete: SetNull)
   category                 String
-  channel                  NotificationChannel
+  // Nullable: a quiet-hours suppression is logged before any channel is
+  // chosen (we haven't looked up the user's devices yet at that point).
+  channel                  NotificationChannel?
   deliveredAt              DateTime?                  @map("delivered_at") @db.Timestamptz
   // Client-reported "opened" event (Phase 4 internal engagement analytics —
   // never exposed to end users).
@@ -672,6 +728,35 @@ model NotificationDeliveryLog {
   @@index([userId, createdAt])
   @@index([scheduledNotificationId])
   @@map("notification_delivery_log")
+}
+
+model DeviceToken {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // FCM registration token for Android push. Re-registering the same token
+  // (e.g. on every app open) just bumps lastSeenAt — see POST /notifications/devices.
+  fcmToken   String   @unique @map("fcm_token")
+  lastSeenAt DateTime @default(now()) @map("last_seen_at") @db.Timestamptz
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([userId])
+  @@map("device_tokens")
+}
+
+model PushSubscription {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Standard Web Push PushSubscriptionJSON shape.
+  endpoint   String   @unique
+  p256dh     String
+  auth       String
+  lastSeenAt DateTime @default(now()) @map("last_seen_at") @db.Timestamptz
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([userId])
+  @@map("push_subscriptions")
 }
 
 // ==============================================================================
@@ -687,6 +772,8 @@ model DailyTip {
   isActive  Boolean  @default(true) @map("is_active")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([isActive, category])
 
   @@map("daily_tips")
 }

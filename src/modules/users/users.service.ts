@@ -1,13 +1,17 @@
 import { Injectable } from '@nestjs/common';
 import type { UserProfile } from '@prisma/client';
 import { PrismaService } from '../../infra/prisma/prisma.service';
+import { NotificationsService } from '../notifications/scheduling/notifications.service';
 import { MeResponseDto } from './dto/me-response.dto';
 import { ProfileResponseDto } from './dto/profile-response.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   async getMe(userId: string): Promise<MeResponseDto> {
     const user = await this.prisma.user.findUniqueOrThrow({
@@ -38,6 +42,14 @@ export class UsersService {
       where: { userId },
       data: dto,
     });
+
+    // Fire-and-forget: NotificationsService never throws (see its own
+    // contract), so this can't turn a successful profile update into a
+    // failed request even if the notifications engine is down.
+    if (dto.timezone !== undefined) {
+      void this.notifications.rescheduleForUser(userId);
+    }
+
     return this.toProfileResponse(profile);
   }
 

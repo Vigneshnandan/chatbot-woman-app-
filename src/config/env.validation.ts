@@ -81,6 +81,9 @@ export const envSchema = z.object({
   // --- Account lifecycle (Phase 3 self-service deletion) -----------------------
   ACCOUNT_DELETION_SLA_DAYS: z.coerce.number().int().positive().default(30),
 
+  // --- Cycle predictions (Phase 5) --------------------------------------------
+  CYCLE_PREDICTION_WINDOW_SIZE: z.coerce.number().int().positive().default(6),
+
   // --- Login brute-force protection (per-IP and per-account, in Redis) --------
   LOGIN_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
   LOGIN_ATTEMPT_WINDOW_SECONDS: z.coerce.number().int().positive().default(900),

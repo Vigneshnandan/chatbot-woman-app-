@@ -78,6 +78,10 @@ export const authConfig = registerAs('auth', () => ({
   accountDeletionSlaDays: env.ACCOUNT_DELETION_SLA_DAYS,
 }));
 
+export const cyclePredictionConfig = registerAs('cyclePrediction', () => ({
+  windowSize: env.CYCLE_PREDICTION_WINDOW_SIZE,
+}));
+
 export const loginThrottleConfig = registerAs('loginThrottle', () => ({
   maxAttempts: env.LOGIN_MAX_ATTEMPTS,
   attemptWindowSeconds: env.LOGIN_ATTEMPT_WINDOW_SECONDS,
@@ -95,5 +99,6 @@ export const configFactories = [
   rateLimitConfig,
   pushConfig,
   authConfig,
+  cyclePredictionConfig,
   loginThrottleConfig,
 ];
