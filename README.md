@@ -6,9 +6,9 @@ calendar, diet, fitness, beauty care, and cross-module insights).
 
 Built as a **modular monolith** with NestJS + TypeScript, PostgreSQL, and Redis.
 This repository is being built phase-by-phase; **Phase 1 (scaffolding &
-foundations)** through **Phase 7 (dashboard, daily tips & offline sync)** are
-implemented. **Phase 8 (calendar, journal, mood & sleep)** is the next planned
-build phase.
+foundations)** through **Phase 9 (diet, fitness, beauty & insights)** are
+implemented. **Phase 10 (security hardening, privacy, testing & deployment)**
+is the next planned build phase.
 
 ---
 
@@ -49,14 +49,16 @@ src/
    ├─ water/                # goals, logs, gamification, history (Phase 6)
    ├─ dashboard/            # card aggregation + short cache (Phase 7)
    ├─ sync/                 # batched offline sync + change cursor (Phase 7)
-   └─ calendar, journal, mood-sleep, diet, fitness,
-      beauty, insights      # later phases
+   ├─ calendar/             # events, recurrence, notes, virtual cycle entries (Phase 8)
+   ├─ journal/              # private entries, lock sessions, search (Phase 8)
+   ├─ mood-sleep/           # mood/sleep logs, history, dashboard cards (Phase 8)
+   └─ diet, fitness, beauty, insights   # Phase 9 product modules
 ```
 
 Every product module lives under `src/modules/<name>/`. Auth, Users,
-Notifications, Cycles, Water, Dashboard, and Sync are implemented. Calendar,
-Journal, Mood/Sleep, Diet, Fitness, Beauty, and Insights are currently module
-shells reserved for later phases (see `backend-build-prompts.md`).
+Notifications, Cycles, Water, Dashboard, Sync, Calendar, Journal, Mood/Sleep,
+Diet, Fitness, Beauty, and Insights are implemented. Phase 10 is the remaining
+production-readiness pass (see `backend-build-prompts.md`).
 
 ### Conventions
 
@@ -275,7 +277,7 @@ This backend is built in ordered phases (see
 4. **Notifications engine (centralized)** ✅
 5. **Menstrual tracker** ✅
 6. **Water tracker + gamification** ✅
-7. **Dashboard, daily tips & offline sync** ✅ (current checkpoint)
-8. Calendar, journal, mood & sleep (next)
-9. Diet, fitness, beauty & insights
-10. Security hardening, privacy, testing & deployment
+7. **Dashboard, daily tips & offline sync** ✅
+8. **Calendar, journal, mood & sleep** ✅
+9. **Diet, fitness, beauty & insights** ✅ (current checkpoint)
+10. Security hardening, privacy, testing & deployment (next)

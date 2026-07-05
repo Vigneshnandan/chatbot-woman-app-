@@ -65,6 +65,7 @@ model User {
   weightLogs         WeightLog[]
   exerciseLogs       ExerciseLog[]
   stepLogs           StepLog[]
+  insights           Insight[]
   journalEntries     JournalEntry[]
   journalLock        JournalLock?
   journalLockSessions JournalLockSession[]
@@ -102,6 +103,7 @@ model UserProfile {
   avgPeriodLength Int       @default(5) @map("avg_period_length")
   // Stored in milliliters; GET /water/goal converts to the user's unit system.
   waterGoalMl     Int?      @map("water_goal_ml")
+  dailyCalorieGoal Int?      @map("daily_calorie_goal")
   heightCm        Decimal?  @map("height_cm") @db.Decimal(5, 2)
   weightKg        Decimal?  @map("weight_kg") @db.Decimal(5, 2)
   timezone        String    @default("UTC")
@@ -446,6 +448,25 @@ model StepLog {
   @@unique([userId, clientGeneratedId])
   @@index([userId, occurredAt])
   @@map("step_logs")
+}
+
+// ==============================================================================
+// Insights (Phase 9)
+// ==============================================================================
+
+model Insight {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type           String
+  statement      String   @db.Text
+  evidenceWindow String   @map("evidence_window")
+  disclaimer     String   @db.Text
+  computedAt     DateTime @default(now()) @map("computed_at") @db.Timestamptz
+
+  @@unique([userId, type])
+  @@index([userId, computedAt])
+  @@map("insights")
 }
 
 // ==============================================================================
