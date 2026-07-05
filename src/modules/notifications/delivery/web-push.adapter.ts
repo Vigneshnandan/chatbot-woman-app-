@@ -38,7 +38,11 @@ export class WebPushAdapter implements PushChannelAdapter {
   async send(target: unknown, message: PushMessage): Promise<PushSendResult> {
     const subscription = target as WebPushTarget;
     if (!this.enabled) {
-      this.logger.log(`[web-push-noop] ${message.title}: ${message.body}`);
+      // Never log the actual title/body — see ConsolePushAdapter for why.
+      this.logger.log(
+        `[web-push-noop] fired (category=${message.data?.category ?? 'unknown'}, ` +
+          `titleLength=${message.title.length}, bodyLength=${message.body.length})`,
+      );
       return { delivered: true };
     }
 

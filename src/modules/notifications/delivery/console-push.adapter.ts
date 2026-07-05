@@ -17,7 +17,13 @@ export class ConsolePushAdapter implements PushChannelAdapter {
   private readonly logger = new Logger(ConsolePushAdapter.name);
 
   async send(_target: unknown, message: PushMessage): Promise<PushSendResult> {
-    this.logger.log(`[console-push] ${message.title}: ${message.body}`);
+    // Never log the actual title/body: both can carry user-authored,
+    // potentially health-related content (e.g. a calendar event description
+    // or routine name) — only safe, opaque metadata is logged here.
+    this.logger.log(
+      `[console-push] fired (category=${message.data?.category ?? 'unknown'}, ` +
+        `titleLength=${message.title.length}, bodyLength=${message.body.length})`,
+    );
     await Promise.resolve();
     return { delivered: true };
   }

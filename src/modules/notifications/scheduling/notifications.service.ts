@@ -11,6 +11,10 @@ import type {
   NotificationJobData,
   ScheduleParams,
 } from './schedule-params.interface';
+import { withTimeout } from './with-timeout';
+
+/** See with-timeout.ts's doc comment for why this exists at all. */
+const QUEUE_OP_TIMEOUT_MS = 3_000;
 
 /**
  * The engine's internal, service-to-service API — `notificationsService
@@ -48,7 +52,11 @@ export class NotificationsService {
 
   async cancel(scheduledNotificationId: string): Promise<void> {
     try {
-      await this.queue.remove(scheduledNotificationId);
+      await withTimeout(
+        this.queue.remove(scheduledNotificationId),
+        QUEUE_OP_TIMEOUT_MS,
+        `queue.remove(${scheduledNotificationId})`,
+      );
       await this.prisma.scheduledNotification.updateMany({
         where: { id: scheduledNotificationId, status: 'pending' },
         data: { status: 'cancelled' satisfies ScheduledNotificationStatus },

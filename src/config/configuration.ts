@@ -20,6 +20,7 @@ export const appConfig = registerAs('app', () => ({
   isTest: env.NODE_ENV === 'test',
   apiPrefix: 'api/v1',
   docsPath: 'api/docs',
+  trustProxyHops: env.TRUST_PROXY_HOPS,
 }));
 
 export const logConfig = registerAs('log', () => ({
@@ -89,6 +90,10 @@ export const loginThrottleConfig = registerAs('loginThrottle', () => ({
   lockoutMaxSeconds: env.LOGIN_LOCKOUT_MAX_SECONDS,
 }));
 
+export const journalConfig = registerAs('journal', () => ({
+  photoStorageDir: env.JOURNAL_PHOTO_STORAGE_DIR,
+}));
+
 export const configFactories = [
   appConfig,
   logConfig,
@@ -101,4 +106,5 @@ export const configFactories = [
   authConfig,
   cyclePredictionConfig,
   loginThrottleConfig,
+  journalConfig,
 ];

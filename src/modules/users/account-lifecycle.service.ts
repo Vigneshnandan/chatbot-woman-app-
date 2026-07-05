@@ -84,8 +84,16 @@ export class AccountLifecycleService implements OnModuleDestroy {
   async exportData(
     userId: string,
     context: RequestContext,
+    journalUnlockToken?: string,
   ): Promise<Record<string, unknown>> {
-    const job = await this.exportQueue.add('export', { userId });
+    const job = await this.exportQueue.add(
+      'export',
+      { userId, journalUnlockToken },
+      // The job payload can carry a journal unlock token — never let it (or
+      // anything else in the export job) linger in Redis job history once
+      // processed; the result is already returned synchronously below.
+      { removeOnComplete: true, removeOnFail: true },
+    );
     const result = await job.waitUntilFinished(
       this.exportQueueEvents,
       EXPORT_TIMEOUT_MS,

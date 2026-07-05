@@ -11,6 +11,8 @@ import { buildLoggerParams } from './common/logger/logger.config';
 import { RequestIdMiddleware } from './common/middleware/request-id.middleware';
 import { PrismaModule } from './infra/prisma/prisma.module';
 import { RedisModule } from './infra/redis/redis.module';
+import { RedisService } from './infra/redis/redis.service';
+import { RedisThrottlerStorage } from './infra/throttler/redis-throttler-storage.service';
 import { QueueModule } from './infra/queue/queue.module';
 import { AuditLogModule } from './infra/audit/audit-log.module';
 import { HealthModule } from './health/health.module';
@@ -45,12 +47,13 @@ import { SyncModule } from './modules/sync/sync.module';
 
     // Rate limiting: a permissive global bucket plus a stricter named `auth`
     // bucket applied to sensitive routes via the @AuthThrottle() decorator.
-    // NOTE: default in-memory storage is per-instance. For horizontal scaling
-    // (see global principles) swap in a Redis-backed ThrottlerStorage — the
-    // shared RedisService is already available for that upgrade.
+    // Backed by Redis (RedisThrottlerStorage) rather than the default
+    // in-memory storage, which would silently under-count once the API runs
+    // as more than one instance behind a load balancer (each pod would track
+    // its own counters, multiplying the effective limit by pod count).
     ThrottlerModule.forRootAsync({
-      inject: [ConfigService],
-      useFactory: (config: ConfigService) => {
+      inject: [ConfigService, RedisService],
+      useFactory: (config: ConfigService, redis: RedisService) => {
         const global = config.getOrThrow<{ ttl: number; limit: number }>(
           'rateLimit.global',
         );
@@ -58,6 +61,7 @@ import { SyncModule } from './modules/sync/sync.module';
           'rateLimit.auth',
         );
         return {
+          storage: new RedisThrottlerStorage(redis),
           throttlers: [
             { name: 'default', ttl: global.ttl * 1000, limit: global.limit },
             { name: AUTH_THROTTLER, ttl: auth.ttl * 1000, limit: auth.limit },

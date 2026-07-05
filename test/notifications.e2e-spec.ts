@@ -337,4 +337,52 @@ describe('Notifications engine (e2e)', () => {
       await notifications.cancel(first!);
     });
   });
+
+  describe('delivery-log opened events', () => {
+    it("reports opened idempotently for the owning user, and hides other users' entries as 404", async () => {
+      const scheduledId = await notifications.schedule({
+        userId,
+        category: 'journal_reminder',
+        fireAt: new Date(Date.now() + 1_500),
+      });
+      const [log] = await waitUntil(async () => {
+        const rows = await prisma.notificationDeliveryLog.findMany({
+          where: { scheduledNotificationId: scheduledId! },
+        });
+        return rows.length > 0 ? rows : undefined;
+      });
+
+      await withAuth(
+        api().post(`/api/v1/notifications/delivery-log/${log.id}/opened`),
+      ).expect(204);
+      // Idempotent: reporting again doesn't error or double-set openedAt.
+      await withAuth(
+        api().post(`/api/v1/notifications/delivery-log/${log.id}/opened`),
+      ).expect(204);
+      const opened = await prisma.notificationDeliveryLog.findUnique({
+        where: { id: log.id },
+      });
+      expect(opened?.openedAt).toBeTruthy();
+
+      // A random, never-issued id: 404.
+      await withAuth(
+        api().post(`/api/v1/notifications/delivery-log/${randomUUID()}/opened`),
+      ).expect(404);
+
+      // Another user's real delivery log entry: also 404 — not 403 — so a
+      // client can't distinguish "not yours" from "doesn't exist" and
+      // enumerate valid ids belonging to other accounts.
+      const otherEmail = `e2e-notif-other-${randomUUID()}@example.com`;
+      const otherSignup = await api()
+        .post('/api/v1/auth/signup')
+        .send({ email: otherEmail, password, timezone: 'UTC' })
+        .expect(201);
+      await request(app.getHttpServer())
+        .post(`/api/v1/notifications/delivery-log/${log.id}/opened`)
+        .set('Authorization', `Bearer ${otherSignup.body.accessToken}`)
+        .expect(404);
+
+      await prisma.user.deleteMany({ where: { email: otherEmail } });
+    });
+  });
 });

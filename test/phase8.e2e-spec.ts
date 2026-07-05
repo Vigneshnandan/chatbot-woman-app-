@@ -158,12 +158,30 @@ describe('Phase 8 modules (e2e)', () => {
     ).toBe(0);
   });
 
-  it('requires a journal unlock token for reads and supports full-text search', async () => {
+  it('requires a journal unlock token for every entry operation (read AND write) and supports full-text search', async () => {
     await withAuth(api().post('/api/v1/journal/lock'))
       .send({ pin: '493827' })
       .expect(204);
 
+    // Every entry-touching operation — including create — requires the
+    // unlock token, not just reads: a stolen/leaked JWT alone must not be
+    // enough to create, read, modify, or destroy private journal content.
+    await withAuth(api().post('/api/v1/journal/entries'))
+      .send({
+        clientGeneratedId: randomUUID(),
+        entryType: 'freeform',
+        occurredAt: '2026-07-06T20:30:00.000Z',
+        content: 'Felt steady after an evening walk.',
+      })
+      .expect(401);
+
+    const unlock = await withAuth(api().post('/api/v1/journal/unlock'))
+      .send({ pin: '493827' })
+      .expect(201);
+    const unlockToken = unlock.body.unlockToken;
+
     const entry = await withAuth(api().post('/api/v1/journal/entries'))
+      .set('x-journal-unlock-token', unlockToken)
       .send({
         clientGeneratedId: randomUUID(),
         entryType: 'freeform',
@@ -176,12 +194,8 @@ describe('Phase 8 modules (e2e)', () => {
 
     await withAuth(api().get('/api/v1/journal/entries')).expect(401);
 
-    const unlock = await withAuth(api().post('/api/v1/journal/unlock'))
-      .send({ pin: '493827' })
-      .expect(201);
-
     const entries = await withAuth(api().get('/api/v1/journal/entries'))
-      .set('x-journal-unlock-token', unlock.body.unlockToken)
+      .set('x-journal-unlock-token', unlockToken)
       .expect(200);
     expect(entries.body).toEqual(
       expect.arrayContaining([
@@ -193,10 +207,26 @@ describe('Phase 8 modules (e2e)', () => {
     );
 
     const search = await withAuth(api().get('/api/v1/journal/search'))
-      .set('x-journal-unlock-token', unlock.body.unlockToken)
+      .set('x-journal-unlock-token', unlockToken)
       .query({ q: 'evening walk' })
       .expect(200);
     expect(search.body[0]).toMatchObject({ id: entry.body.id });
+
+    // Update and delete are equally protected.
+    await withAuth(api().patch(`/api/v1/journal/entries/${entry.body.id}`))
+      .send({ content: 'Updated content.' })
+      .expect(401);
+    await withAuth(api().patch(`/api/v1/journal/entries/${entry.body.id}`))
+      .set('x-journal-unlock-token', unlockToken)
+      .send({ content: 'Updated content.' })
+      .expect(200);
+
+    await withAuth(
+      api().delete(`/api/v1/journal/entries/${entry.body.id}`),
+    ).expect(401);
+    await withAuth(api().delete(`/api/v1/journal/entries/${entry.body.id}`))
+      .set('x-journal-unlock-token', unlockToken)
+      .expect(204);
   });
 
   it('logs mood and sleep and returns chart-ready histories/dashboard cards', async () => {

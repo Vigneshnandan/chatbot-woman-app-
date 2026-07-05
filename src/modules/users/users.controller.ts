@@ -2,6 +2,7 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Patch,
@@ -88,12 +89,20 @@ export class UsersController {
 
   @Get('me/export')
   @ApiOperation({
-    summary: "Queue and return a full JSON export of the account's data.",
+    summary:
+      "Queue and return a full JSON export of the account's data. Pass " +
+      'x-journal-unlock-token to include journal entries (otherwise that ' +
+      'section is present but omitted, matching the journal lock elsewhere).',
   })
   exportMe(
     @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-journal-unlock-token') journalUnlockToken: string | undefined,
     @Req() req: Request,
   ): Promise<Record<string, unknown>> {
-    return this.lifecycle.exportData(user.id, extractRequestContext(req));
+    return this.lifecycle.exportData(
+      user.id,
+      extractRequestContext(req),
+      journalUnlockToken,
+    );
   }
 }

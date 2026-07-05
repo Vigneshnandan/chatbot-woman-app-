@@ -50,7 +50,11 @@ export class FcmPushAdapter implements PushChannelAdapter {
   async send(target: unknown, message: PushMessage): Promise<PushSendResult> {
     const token = String(target);
     if (!this.enabled || !this.app) {
-      this.logger.log(`[fcm-noop] ${message.title}: ${message.body}`);
+      // Never log the actual title/body — see ConsolePushAdapter for why.
+      this.logger.log(
+        `[fcm-noop] fired (category=${message.data?.category ?? 'unknown'}, ` +
+          `titleLength=${message.title.length}, bodyLength=${message.body.length})`,
+      );
       return { delivered: true };
     }
 

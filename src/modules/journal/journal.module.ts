@@ -20,5 +20,9 @@ import { JOURNAL_STORAGE } from './storage/journal-storage.interface';
     LocalJournalStorageService,
     { provide: JOURNAL_STORAGE, useExisting: LocalJournalStorageService },
   ],
+  // JournalLockService is reused by UsersModule's JournalDataExporter, and
+  // JOURNAL_STORAGE by AccountPurgeProcessor to delete photo attachments on
+  // account deletion (both Phase 10).
+  exports: [JournalLockService, JOURNAL_STORAGE],
 })
 export class JournalModule {}

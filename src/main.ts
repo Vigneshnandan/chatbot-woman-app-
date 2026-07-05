@@ -7,6 +7,7 @@ import helmet from 'helmet';
 import { Logger as PinoLogger } from 'nestjs-pino';
 
 import { AppModule } from './app.module';
+import { configureTrustProxy } from './common/bootstrap/trust-proxy';
 
 async function bootstrap(): Promise<void> {
   // Buffer logs until the pino logger is wired in, so early boot logs use it too.
@@ -20,7 +21,13 @@ async function bootstrap(): Promise<void> {
   const apiPrefix = config.getOrThrow<string>('app.apiPrefix');
   const docsPath = config.getOrThrow<string>('app.docsPath');
   const isProduction = config.getOrThrow<boolean>('app.isProduction');
+  const trustProxyHops = config.getOrThrow<number>('app.trustProxyHops');
   const corsOrigins = config.getOrThrow<string[]>('cors.origins');
+
+  // Only trust X-Forwarded-* headers from as many hops as we actually control
+  // (TRUST_PROXY_HOPS, default 0 = none) — see trust-proxy.ts for why this
+  // matters for per-IP rate limiting and audit-log IPs once deployed.
+  configureTrustProxy(app.getHttpAdapter().getInstance(), trustProxyHops);
 
   // Security headers. Relax CSP only enough to let Swagger UI load its assets.
   app.use(

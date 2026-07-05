@@ -47,6 +47,18 @@ export const envSchema = z.object({
   // --- CORS ---------------------------------------------------------------
   CORS_ORIGINS: commaSeparatedList.default('http://localhost:3000'),
 
+  // --- Reverse proxy trust --------------------------------------------------
+  // Number of hops (reverse proxies/load balancers) to trust for
+  // X-Forwarded-For / X-Forwarded-Proto. 0 (default) means "no trusted proxy
+  // in front" — req.ip is the raw socket address, safe for local dev and any
+  // deployment where the Node process is directly internet-facing. Set to 1
+  // for the standard single-hop setup (nginx/ALB/Cloudflare in front of the
+  // API) so req.ip reflects the real client, not the proxy — required for
+  // per-IP rate limiting and audit-log IPs to mean anything once deployed.
+  // Never set this higher than the actual number of proxies you control:
+  // trusting an untrusted hop lets a client spoof X-Forwarded-For directly.
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
+
   // --- Rate limiting ------------------------------------------------------
   RATE_LIMIT_TTL: z.coerce.number().int().positive().default(60),
   RATE_LIMIT_LIMIT: z.coerce.number().int().positive().default(120),
@@ -89,6 +101,13 @@ export const envSchema = z.object({
   LOGIN_ATTEMPT_WINDOW_SECONDS: z.coerce.number().int().positive().default(900),
   LOGIN_LOCKOUT_BASE_SECONDS: z.coerce.number().int().positive().default(30),
   LOGIN_LOCKOUT_MAX_SECONDS: z.coerce.number().int().positive().default(3600),
+
+  // --- Journal photo storage (local-disk adapter) ------------------------------
+  // Directory backing `LocalJournalStorageService`. `journal_entries.photo_key`
+  // only ever stores a relative key (see prisma/schema.prisma) — never a full
+  // path — resolved against this directory, so the deletion job can purge a
+  // user's attachments without any path ever crossing the network boundary.
+  JOURNAL_PHOTO_STORAGE_DIR: z.string().default('./data/journal-photos'),
 });
 
 export type Env = z.infer<typeof envSchema>;

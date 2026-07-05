@@ -1,6 +1,5 @@
 import {
   Controller,
-  ForbiddenException,
   HttpCode,
   HttpStatus,
   NotFoundException,
@@ -31,19 +30,17 @@ export class DeliveryLogController {
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<void> {
-    const entry = await this.prisma.notificationDeliveryLog.findUnique({
-      where: { id },
+    // Single query scoped to (id, userId): a delivery log belonging to
+    // another user looks identical to one that doesn't exist at all — no
+    // separate existence-then-ownership check that could leak which ids
+    // are valid for someone else's account.
+    const entry = await this.prisma.notificationDeliveryLog.findFirst({
+      where: { id, userId: user.id },
     });
     if (!entry) {
       throw new NotFoundException({
         code: 'DELIVERY_LOG_NOT_FOUND',
         message: 'No such delivery log entry.',
-      });
-    }
-    if (entry.userId !== user.id) {
-      throw new ForbiddenException({
-        code: 'FORBIDDEN',
-        message: 'You do not have permission to access this resource.',
       });
     }
 

@@ -62,11 +62,15 @@ export class JournalController {
   }
 
   @Post('entries')
-  @ApiOperation({ summary: 'Create a private journal entry.' })
-  createEntry(
+  @ApiOperation({
+    summary: 'Create a private journal entry (requires unlock).',
+  })
+  async createEntry(
     @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-journal-unlock-token') unlockToken: string | undefined,
     @Body() dto: CreateJournalEntryDto,
   ): Promise<JournalEntryResponseDto> {
+    await this.locks.assertUnlocked(user.id, unlockToken);
     return this.journal.createEntry(user.id, dto);
   }
 
@@ -93,22 +97,26 @@ export class JournalController {
   }
 
   @Patch('entries/:id')
-  @ApiOperation({ summary: 'Update a journal entry.' })
-  updateEntry(
+  @ApiOperation({ summary: 'Update a journal entry (requires unlock).' })
+  async updateEntry(
     @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-journal-unlock-token') unlockToken: string | undefined,
     @Param('id') id: string,
     @Body() dto: UpdateJournalEntryDto,
   ): Promise<JournalEntryResponseDto> {
+    await this.locks.assertUnlocked(user.id, unlockToken);
     return this.journal.updateEntry(user.id, id, dto);
   }
 
   @Delete('entries/:id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Soft-delete a journal entry.' })
+  @ApiOperation({ summary: 'Soft-delete a journal entry (requires unlock).' })
   async deleteEntry(
     @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-journal-unlock-token') unlockToken: string | undefined,
     @Param('id') id: string,
   ): Promise<void> {
+    await this.locks.assertUnlocked(user.id, unlockToken);
     await this.journal.deleteEntry(user.id, id);
   }
 
