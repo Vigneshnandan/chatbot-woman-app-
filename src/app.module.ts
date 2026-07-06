@@ -1,11 +1,11 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, Reflector } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 
 import { AppConfigModule } from './config/app-config.module';
-import { AUTH_THROTTLER } from './common/constants';
+import { AUTH_THROTTLER, AUTH_THROTTLE_METADATA_KEY } from './common/constants';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { buildLoggerParams } from './common/logger/logger.config';
 import { RequestIdMiddleware } from './common/middleware/request-id.middleware';
@@ -15,6 +15,8 @@ import { RedisService } from './infra/redis/redis.service';
 import { RedisThrottlerStorage } from './infra/throttler/redis-throttler-storage.service';
 import { QueueModule } from './infra/queue/queue.module';
 import { AuditLogModule } from './infra/audit/audit-log.module';
+import { MetricsModule } from './infra/metrics/metrics.module';
+import { MetricsMiddleware } from './infra/metrics/metrics.middleware';
 import { HealthModule } from './health/health.module';
 
 // Feature modules (auth/users implemented in Phase 3; the rest are
@@ -51,9 +53,21 @@ import { SyncModule } from './modules/sync/sync.module';
     // in-memory storage, which would silently under-count once the API runs
     // as more than one instance behind a load balancer (each pod would track
     // its own counters, multiplying the effective limit by pod count).
+    //
+    // `auth`'s `skipIf` is load-bearing, not decorative: `@nestjs/throttler`
+    // runs *every* named throttler against *every* route by default (named
+    // throttlers are layered, always-on constraints, not alternatives you
+    // pick between). Without `skipIf` here, the strict `auth` bucket would
+    // silently rate-limit every endpoint in the app to `auth.limit`, not
+    // just the routes wearing `@AuthThrottle()` — found via a real load
+    // test against `/water/logs` hitting 429s well under `rateLimit.global`.
     ThrottlerModule.forRootAsync({
-      inject: [ConfigService, RedisService],
-      useFactory: (config: ConfigService, redis: RedisService) => {
+      inject: [ConfigService, RedisService, Reflector],
+      useFactory: (
+        config: ConfigService,
+        redis: RedisService,
+        reflector: Reflector,
+      ) => {
         const global = config.getOrThrow<{ ttl: number; limit: number }>(
           'rateLimit.global',
         );
@@ -64,7 +78,16 @@ import { SyncModule } from './modules/sync/sync.module';
           storage: new RedisThrottlerStorage(redis),
           throttlers: [
             { name: 'default', ttl: global.ttl * 1000, limit: global.limit },
-            { name: AUTH_THROTTLER, ttl: auth.ttl * 1000, limit: auth.limit },
+            {
+              name: AUTH_THROTTLER,
+              ttl: auth.ttl * 1000,
+              limit: auth.limit,
+              skipIf: (context) =>
+                !reflector.getAllAndOverride<boolean>(
+                  AUTH_THROTTLE_METADATA_KEY,
+                  [context.getHandler(), context.getClass()],
+                ),
+            },
           ],
         };
       },
@@ -75,6 +98,7 @@ import { SyncModule } from './modules/sync/sync.module';
     RedisModule,
     QueueModule,
     AuditLogModule,
+    MetricsModule,
     HealthModule,
 
     // Feature modules.
@@ -105,5 +129,6 @@ export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
     // Correlation id must run before anything that logs.
     consumer.apply(RequestIdMiddleware).forRoutes('*');
+    consumer.apply(MetricsMiddleware).forRoutes('*');
   }
 }

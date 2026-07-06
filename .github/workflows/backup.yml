@@ -1,0 +1,43 @@
+name: Scheduled Postgres backup
+
+# Runs daily. This workflow demonstrates the automated-backup mechanism end
+# to end (cron trigger -> pg_dump -> durable storage) using GitHub Actions
+# artifacts as the storage target, since that needs no external credentials
+# to run out of the box. For a real production database, point
+# BACKUP_DESTINATION (see the upload step below) at S3/GCS/Azure Blob
+# instead — swap the final step for `aws s3 cp` / `gsutil cp` / etc. once
+# those credentials are configured as repo secrets. See
+# docs/runbook-restore.md for the restore side of this.
+on:
+  schedule:
+    - cron: '0 3 * * *' # 03:00 UTC daily
+  workflow_dispatch: {} # allow a manual on-demand run too
+
+jobs:
+  backup:
+    name: Backup production Postgres
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run pg_dump
+        env:
+          # Set DATABASE_URL as a repository/environment secret pointing at
+          # the real production database before this workflow can do
+          # anything meaningful — it has no target configured by default.
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "${DATABASE_URL:-}" ]; then
+            echo "::warning::DATABASE_URL secret is not set — skipping (nothing to back up)."
+            exit 0
+          fi
+          bash scripts/backup-postgres.sh
+      - name: Upload dump as a build artifact
+        if: ${{ hashFiles('backups/*.dump') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: postgres-backup-${{ github.run_id }}
+          path: backups/*.dump
+          # Artifacts are a demonstration target, not the real destination —
+          # keep them briefly for inspection, not as the actual backup store.
+          retention-days: 7

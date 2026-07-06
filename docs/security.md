@@ -143,6 +143,28 @@ fixed.
   caught and logged, and the request is allowed through. Unit-tested
   (including the fail-open path) in
   `redis-throttler-storage.service.spec.ts`.
+- **Real bug found via the load test (task 9), fixed here**: `@nestjs/throttler`
+  runs *every* named throttler configured on `ThrottlerModule` against
+  *every* route by default — named throttlers are layered, always-on
+  constraints, not alternatives a route picks between. `@AuthThrottle()`
+  only ever told the `default` bucket to skip itself on auth routes; it
+  never told every *other* route to skip the `auth` bucket. The result: the
+  strict `auth` bucket (`AUTH_RATE_LIMIT_LIMIT`, default 10/60s) was
+  silently rate-limiting **every endpoint in the entire API**, not just
+  `/auth/*` — a plain 30-request seeding loop against `POST /water/logs`
+  (no rate-limit decorators at all) started 429ing after the 10th request.
+  This was invisible to the whole e2e suite because every single e2e spec
+  file independently set `process.env.AUTH_RATE_LIMIT_LIMIT = '1000'` in
+  its own setup to work around it — masking the symptom in eight different
+  places without anyone tracing it to the root cause. Fixed by adding a
+  `skipIf` to the `auth` throttler's config (`AppModule`) that checks a new
+  metadata marker (`AUTH_THROTTLE_METADATA_KEY`, stamped by
+  `@AuthThrottle()`) and skips the `auth` bucket entirely unless a route
+  explicitly opts in. Regression-tested in `test/rate-limiting.e2e-spec.ts`
+  — the one e2e spec that deliberately does *not* override
+  `AUTH_RATE_LIMIT_LIMIT`, proving the real production default no longer
+  leaks onto non-auth routes while still confirming `/auth/refresh` trips
+  the bucket at exactly its configured limit.
 - **Refresh-token reuse detection** and **log out of all devices**: built
   in Phase 3, re-verified here. Refresh tokens are opaque secrets hashed in
   the DB; rotation is atomic and race-safe (a guarded conditional update —
@@ -248,3 +270,38 @@ called synchronously within another module's HTTP request) — BullMQ workers
 are expected to keep retrying their own Redis connection indefinitely so
 they resume processing without a restart once Redis recovers; that
 reconnection behavior is correct and untouched.
+
+## 6. Dependency & vulnerability scanning
+
+Wired into `.github/workflows/ci.yml` two ways:
+
+- **`npm audit --omit=dev --audit-level=high`** — scoped to production
+  dependencies (the shipped attack surface; dev-only tooling like
+  `@nestjs/cli`'s transitive `webpack`/`glob`/`inquirer` findings don't
+  reach a running deployment) and gated at "high" severity.
+- **Trivy** scans the actual built production Docker image — catching OS
+  package (Alpine) vulnerabilities that `npm audit` can't see at all, not
+  just the JS dependency tree.
+
+**Current status (this pass):** production dependencies were 0 critical /
+7 high / 26 moderate; two of the three high-severity findings
+(`multer` DoS advisories, `lodash` code-injection via `_.template`) had
+straightforward non-breaking fixes — both packages already had a patched
+version available, just pinned older by `@nestjs/platform-express`'s and
+various packages' own dependency trees — applied via npm `overrides` in
+`package.json` (`multer` → `^2.2.0`, `lodash` → `^4.17.24`), taking
+production dependencies to **0 high, 0 critical, 20 moderate**.
+
+The remaining 20 moderate findings are transitive, and every one traces back
+to either `firebase-admin` (currently pinned to the 12.x line; the fix
+requires jumping to 14.x, a five-major upgrade of its own
+`@google-cloud/firestore`/`@google-cloud/storage`/`uuid`/`gaxios` dependency
+chain) or NestJS's own 10.x line (fixed in NestJS 11, itself a breaking
+upgrade across every `@nestjs/*` package this project depends on). Neither
+is a `npm audit fix --force`-away change worth making inside this hardening
+pass — both are exactly the kind of major-version bump that needs its own
+dedicated testing cycle, not a rushed sub-step of "add scanning to CI".
+They're accepted, tracked risk: `--audit-level=high` means CI still fails
+the moment any of these (or a new finding) crosses into "high", so this
+isn't a silent gap — it's a deliberately scoped one, with the follow-up
+work named here for whoever picks it up next.

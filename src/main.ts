@@ -45,9 +45,10 @@ async function bootstrap(): Promise<void> {
   });
 
   // Versioned REST API under /api/v1 (the version lives in the prefix), but
-  // keep the orchestrator probes at the root so they're stable across versions.
+  // keep the orchestrator probes — and the Prometheus scrape endpoint, by
+  // the same convention — at the root so they're stable across versions.
   app.setGlobalPrefix(apiPrefix, {
-    exclude: ['health', 'ready'],
+    exclude: ['health', 'ready', 'metrics'],
   });
 
   // DTO validation on every endpoint: strip unknown props, reject extras,

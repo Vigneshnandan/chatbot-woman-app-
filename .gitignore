@@ -28,6 +28,9 @@ npm-debug.log*
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
 
+# Local Postgres dumps (scripts/backup-postgres.sh's default output dir)
+backups/
+
 # Misc
 *.tsbuildinfo
 .eslintcache

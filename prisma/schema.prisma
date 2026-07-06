@@ -20,6 +20,14 @@
 generator client {
   provider        = "prisma-client-js"
   previewFeatures = ["postgresqlExtensions"]
+  // "native" covers local dev on Windows/macOS/glibc-Linux; the musl/openssl-3
+  // target is required for the node:20-alpine runtime this app deploys on
+  // (Alpine ships OpenSSL 3.x, not the 1.1.x Prisma's own default musl engine
+  // expects — without this, `prisma generate` produces an engine binary that
+  // silently can't load in the production container: Postgres becomes
+  // permanently unreachable there while the app still boots, per its
+  // graceful-degradation design, masking the failure until first request).
+  binaryTargets   = ["native", "linux-musl-openssl-3.0.x"]
 }
 
 datasource db {
