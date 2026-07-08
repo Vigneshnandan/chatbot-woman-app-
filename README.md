@@ -22,6 +22,7 @@ is the next planned build phase.
 | Cache / queues     | Redis 7, BullMQ (account purge, data export, notifications) |
 | Auth               | JWT access + rotating/revocable refresh tokens, Google Sign-In, argon2id |
 | Push               | FCM (Android) + Web Push/VAPID (browser), console fallback |
+| LLM                | Groq API (primary) + Google Gemini (fallback)      |
 | Logging            | pino (structured JSON) via `nestjs-pino`           |
 | API docs           | OpenAPI/Swagger, auto-generated from decorators    |
 | Config             | `@nestjs/config` + **zod** validation at boot      |
@@ -43,6 +44,7 @@ src/
 ├─ health/                  # /health (liveness) + /ready (DB+Redis readiness)
 └─ modules/
    ├─ auth/                 # signup/login/Google, JWT rotation, RBAC guards (Phase 3)
+   ├─ chatbot/              # AI chatbot (Groq/Gemini), tool-calling, safety filter, Redis cache, metrics (Phase 11)
    ├─ users/                # profile, data export, self-service deletion (Phase 3)
    ├─ notifications/        # category registry, scheduling, delivery, prefs (Phase 4)
    ├─ cycles/               # period/symptom logs, predictions, calendar, stats (Phase 5)
@@ -103,6 +105,58 @@ production-readiness pass (see `backend-build-prompts.md`).
   the account (cascade-deletes every related row) after the configured SLA.
   `GET /users/me/export` enqueues and awaits a BullMQ job that fans out to a
   registry of `DataExporter`s (one per module) and returns the combined JSON.
+
+---
+
+## AI Chatbot
+
+An in-app conversational AI assistant powered by **Groq API** (primary, running
+`llama-3.3-70b-versatile`) with **Google Gemini** (`gemini-2.0-flash-exp`) as
+automatic fallback.
+
+```
+POST /api/v1/chatbot/conversations          # create a conversation
+GET  /api/v1/chatbot/conversations          # list conversation history
+POST /api/v1/chatbot/conversations/:id/messages  # send a message → tool-calling + AI reply
+POST /api/v1/chatbot/conversations/:id/confirm   # confirm a pending tool action
+POST /api/v1/chatbot/conversations/:id/reject    # reject a pending tool action
+POST /api/v1/chatbot/conversations/:id/flag      # flag a conversation for review
+DELETE /api/v1/chatbot/conversations/:id         # soft-delete a conversation
+```
+
+### Features
+
+- **Tool-calling** — the LLM can log water intake (`logWater`), log mood
+  (`logMood`), and log symptoms (`logSymptom`) via structured function calls.
+  Each tool action is **user-confirmed** before persisting; a pending action
+  stays on the conversation until confirmed or rejected.
+- **Safety filter** — crisis keywords (e.g. "I want to kill myself") are
+  detected before any LLM call and return an immediate helpline response with a
+  `safetyIntervention` flag. Medical disclaimers are appended when health
+  topics are mentioned.
+- **Redis caching** — the last 10 messages of a conversation are cached (24h
+  TTL) to reduce DB reads; cache is invalidated on new messages and deletes.
+- **Rate limiting** — `@ChatbotThrottle()` enforces configurable per-user
+  limits (default 30 req/min) via dedicated Redis buckets.
+- **Prometheus metrics** — `chatbot_messages_total`,
+  `chatbot_tool_calls_total`, `chatbot_safety_interventions_total`,
+  `chatbot_llm_latency_ms` (histogram).
+- **Tier 2 vector context** — conversation embeddings stored in
+  `ChatContextEmbedding` via a `pgvector` extension, enabling smart context
+  retrieval across sessions.
+- **Data export + purge** — chatbot conversations are included in account
+  export (`ChatbotDataExporter`) and cascade-deleted on account purge.
+- **WebSocket gateway** — real-time message streaming via Socket.IO
+  (`/chatbot` namespace).
+- **Client widget packages** — see `packages/web-widget/` (React) and
+  `packages/mobile-widget/` (React Native) for embeddable chat UIs that
+  connect to this backend.
+
+### Provider disclosure
+
+The chatbot uses **Groq (Llama 3.3 70B)** as its primary AI provider and
+**Google Gemini 2.0 Flash** as fallback. Both disclosures are rendered in the
+client widget packages and returned in the API response metadata.
 
 ---
 
@@ -192,8 +246,8 @@ All config is centralized and **validated with zod at boot**
 (`src/config/env.validation.ts`). See [`.env.example`](.env.example) for the full
 annotated list. Key groups: core (`NODE_ENV`, `PORT`), logging, `DATABASE_URL`,
 `REDIS_URL`, JWT secrets/TTLs, `CORS_ORIGINS` allowlist, rate-limit buckets
-(global + stricter auth), and optional FCM / VAPID push keys (absent keys fall
-back to a no-op adapter in later phases).
+(global + stricter auth + chatbot), optional FCM / VAPID push keys (absent keys fall
+back to a no-op adapter), `GROQ_API_KEY` and `GEMINI_API_KEY` for the AI chatbot.
 
 Generate strong JWT secrets:
 
@@ -279,5 +333,6 @@ This backend is built in ordered phases (see
 6. **Water tracker + gamification** ✅
 7. **Dashboard, daily tips & offline sync** ✅
 8. **Calendar, journal, mood & sleep** ✅
-9. **Diet, fitness, beauty & insights** ✅ (current checkpoint)
-10. Security hardening, privacy, testing & deployment (next)
+9.  **Diet, fitness, beauty & insights** ✅
+10. Security hardening, privacy, testing & deployment ✅
+11. **AI Chatbot** ✅ (current checkpoint)
