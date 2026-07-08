@@ -11,87 +11,106 @@ import { validateEnv } from './env.validation';
  * strings unconverted. If the environment is invalid this throws the same
  * readable, multi-line error at boot.
  */
-const env = validateEnv(process.env);
+const getEnv = () => validateEnv(process.env);
 
 export const appConfig = registerAs('app', () => ({
-  nodeEnv: env.NODE_ENV,
-  port: env.PORT,
-  isProduction: env.NODE_ENV === 'production',
-  isTest: env.NODE_ENV === 'test',
+  nodeEnv: getEnv().NODE_ENV,
+  port: getEnv().PORT,
+  isProduction: getEnv().NODE_ENV === 'production',
+  isTest: getEnv().NODE_ENV === 'test',
   apiPrefix: 'api/v1',
   docsPath: 'api/docs',
-  trustProxyHops: env.TRUST_PROXY_HOPS,
+  trustProxyHops: getEnv().TRUST_PROXY_HOPS,
 }));
 
 export const logConfig = registerAs('log', () => ({
-  level: env.LOG_LEVEL,
-  pretty: env.LOG_PRETTY,
+  level: getEnv().LOG_LEVEL,
+  pretty: getEnv().LOG_PRETTY,
 }));
 
 export const databaseConfig = registerAs('database', () => ({
-  url: env.DATABASE_URL,
+  url: getEnv().DATABASE_URL,
 }));
 
 export const redisConfig = registerAs('redis', () => ({
-  url: env.REDIS_URL,
+  url: getEnv().REDIS_URL,
 }));
 
 export const jwtConfig = registerAs('jwt', () => ({
-  accessSecret: env.JWT_ACCESS_SECRET,
-  refreshSecret: env.JWT_REFRESH_SECRET,
-  accessTtl: env.JWT_ACCESS_TTL,
-  refreshTtl: env.JWT_REFRESH_TTL,
+  accessSecret: getEnv().JWT_ACCESS_SECRET,
+  refreshSecret: getEnv().JWT_REFRESH_SECRET,
+  accessTtl: getEnv().JWT_ACCESS_TTL,
+  refreshTtl: getEnv().JWT_REFRESH_TTL,
 }));
 
 export const corsConfig = registerAs('cors', () => ({
-  origins: env.CORS_ORIGINS,
+  origins: getEnv().CORS_ORIGINS,
 }));
 
 export const rateLimitConfig = registerAs('rateLimit', () => ({
-  global: { ttl: env.RATE_LIMIT_TTL, limit: env.RATE_LIMIT_LIMIT },
-  auth: { ttl: env.AUTH_RATE_LIMIT_TTL, limit: env.AUTH_RATE_LIMIT_LIMIT },
+  global: { ttl: getEnv().RATE_LIMIT_TTL, limit: getEnv().RATE_LIMIT_LIMIT },
+  auth: {
+    ttl: getEnv().AUTH_RATE_LIMIT_TTL,
+    limit: getEnv().AUTH_RATE_LIMIT_LIMIT,
+  },
+  chatbot: {
+    ttl: getEnv().CHATBOT_RATE_LIMIT_TTL,
+    limit: getEnv().CHATBOT_RATE_LIMIT_LIMIT,
+  },
 }));
 
 export const pushConfig = registerAs('push', () => ({
   fcm: {
-    projectId: env.FCM_PROJECT_ID,
-    clientEmail: env.FCM_CLIENT_EMAIL,
-    privateKey: env.FCM_PRIVATE_KEY,
-    enabled: Boolean(env.FCM_PROJECT_ID && env.FCM_CLIENT_EMAIL),
+    projectId: getEnv().FCM_PROJECT_ID,
+    clientEmail: getEnv().FCM_CLIENT_EMAIL,
+    privateKey: getEnv().FCM_PRIVATE_KEY,
+    enabled: Boolean(getEnv().FCM_PROJECT_ID && getEnv().FCM_CLIENT_EMAIL),
   },
   vapid: {
-    publicKey: env.VAPID_PUBLIC_KEY,
-    privateKey: env.VAPID_PRIVATE_KEY,
-    subject: env.VAPID_SUBJECT,
-    enabled: Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY),
+    publicKey: getEnv().VAPID_PUBLIC_KEY,
+    privateKey: getEnv().VAPID_PRIVATE_KEY,
+    subject: getEnv().VAPID_SUBJECT,
+    enabled: Boolean(getEnv().VAPID_PUBLIC_KEY && getEnv().VAPID_PRIVATE_KEY),
   },
 }));
 
 export const authConfig = registerAs('auth', () => ({
   google: {
-    clientId: env.GOOGLE_CLIENT_ID,
-    enabled: Boolean(env.GOOGLE_CLIENT_ID),
+    clientId: getEnv().GOOGLE_CLIENT_ID,
+    enabled: Boolean(getEnv().GOOGLE_CLIENT_ID),
   },
   passwordReset: {
-    ttlMinutes: env.PASSWORD_RESET_TTL_MINUTES,
-    urlBase: env.PASSWORD_RESET_URL_BASE,
+    ttlMinutes: getEnv().PASSWORD_RESET_TTL_MINUTES,
+    urlBase: getEnv().PASSWORD_RESET_URL_BASE,
   },
-  accountDeletionSlaDays: env.ACCOUNT_DELETION_SLA_DAYS,
+  accountDeletionSlaDays: getEnv().ACCOUNT_DELETION_SLA_DAYS,
 }));
 
 export const cyclePredictionConfig = registerAs('cyclePrediction', () => ({
-  windowSize: env.CYCLE_PREDICTION_WINDOW_SIZE,
+  windowSize: getEnv().CYCLE_PREDICTION_WINDOW_SIZE,
 }));
 
 export const loginThrottleConfig = registerAs('loginThrottle', () => ({
-  maxAttempts: env.LOGIN_MAX_ATTEMPTS,
-  attemptWindowSeconds: env.LOGIN_ATTEMPT_WINDOW_SECONDS,
-  lockoutBaseSeconds: env.LOGIN_LOCKOUT_BASE_SECONDS,
-  lockoutMaxSeconds: env.LOGIN_LOCKOUT_MAX_SECONDS,
+  maxAttempts: getEnv().LOGIN_MAX_ATTEMPTS,
+  attemptWindowSeconds: getEnv().LOGIN_ATTEMPT_WINDOW_SECONDS,
+  lockoutBaseSeconds: getEnv().LOGIN_LOCKOUT_BASE_SECONDS,
+  lockoutMaxSeconds: getEnv().LOGIN_LOCKOUT_MAX_SECONDS,
 }));
 
 export const journalConfig = registerAs('journal', () => ({
-  photoStorageDir: env.JOURNAL_PHOTO_STORAGE_DIR,
+  photoStorageDir: getEnv().JOURNAL_PHOTO_STORAGE_DIR,
+}));
+
+export const chatbotConfig = registerAs('chatbot', () => ({
+  enabled: getEnv().CHATBOT_ENABLED,
+  tier2Enabled: getEnv().CHATBOT_TIER_2_ENABLED,
+  primaryModel: getEnv().CHATBOT_PRIMARY_MODEL,
+  fallbackModel: getEnv().CHATBOT_FALLBACK_MODEL,
+  groqApiKey: getEnv().GROQ_API_KEY,
+  geminiApiKey: getEnv().GEMINI_API_KEY,
+  sentryDsn: getEnv().SENTRY_DSN,
+  langSmithApiKey: getEnv().LANGSMITH_API_KEY,
+  langSmithProject: getEnv().LANGSMITH_PROJECT,
 }));
 
 export const configFactories = [
@@ -107,4 +126,5 @@ export const configFactories = [
   cyclePredictionConfig,
   loginThrottleConfig,
   journalConfig,
+  chatbotConfig,
 ];

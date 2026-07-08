@@ -5,7 +5,12 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 
 import { AppConfigModule } from './config/app-config.module';
-import { AUTH_THROTTLER, AUTH_THROTTLE_METADATA_KEY } from './common/constants';
+import {
+  AUTH_THROTTLER,
+  AUTH_THROTTLE_METADATA_KEY,
+  CHATBOT_THROTTLER,
+  CHATBOT_THROTTLE_METADATA_KEY,
+} from './common/constants';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { buildLoggerParams } from './common/logger/logger.config';
 import { RequestIdMiddleware } from './common/middleware/request-id.middleware';
@@ -35,6 +40,7 @@ import { FitnessModule } from './modules/fitness/fitness.module';
 import { BeautyModule } from './modules/beauty/beauty.module';
 import { InsightsModule } from './modules/insights/insights.module';
 import { SyncModule } from './modules/sync/sync.module';
+import { ChatbotModule } from './modules/chatbot/chatbot.module';
 
 @Module({
   imports: [
@@ -74,6 +80,9 @@ import { SyncModule } from './modules/sync/sync.module';
         const auth = config.getOrThrow<{ ttl: number; limit: number }>(
           'rateLimit.auth',
         );
+        const chatbot = config.getOrThrow<{ ttl: number; limit: number }>(
+          'rateLimit.chatbot',
+        );
         return {
           storage: new RedisThrottlerStorage(redis),
           throttlers: [
@@ -85,6 +94,16 @@ import { SyncModule } from './modules/sync/sync.module';
               skipIf: (context) =>
                 !reflector.getAllAndOverride<boolean>(
                   AUTH_THROTTLE_METADATA_KEY,
+                  [context.getHandler(), context.getClass()],
+                ),
+            },
+            {
+              name: CHATBOT_THROTTLER,
+              ttl: chatbot.ttl * 1000,
+              limit: chatbot.limit,
+              skipIf: (context) =>
+                !reflector.getAllAndOverride<boolean>(
+                  CHATBOT_THROTTLE_METADATA_KEY,
                   [context.getHandler(), context.getClass()],
                 ),
             },
@@ -116,6 +135,7 @@ import { SyncModule } from './modules/sync/sync.module';
     BeautyModule,
     InsightsModule,
     SyncModule,
+    ChatbotModule,
   ],
   providers: [
     // Envelope every error uniformly.

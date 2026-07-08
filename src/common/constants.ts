@@ -18,3 +18,12 @@ export const AUTH_THROTTLER = 'auth';
  * app, not just the auth routes it was meant for — see `AuthThrottle()`.
  */
 export const AUTH_THROTTLE_METADATA_KEY = 'authThrottleEnabled';
+
+/** Named throttler bucket applied to chatbot message-send routes. */
+export const CHATBOT_THROTTLER = 'chatbot';
+
+/**
+ * Reflector metadata key marking a handler as opted into the `chatbot`
+ * throttler bucket. Same `skipIf` pattern as `AUTH_THROTTLE_METADATA_KEY`.
+ */
+export const CHATBOT_THROTTLE_METADATA_KEY = 'chatbotThrottleEnabled';

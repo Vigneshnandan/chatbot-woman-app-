@@ -64,6 +64,8 @@ export const envSchema = z.object({
   RATE_LIMIT_LIMIT: z.coerce.number().int().positive().default(120),
   AUTH_RATE_LIMIT_TTL: z.coerce.number().int().positive().default(60),
   AUTH_RATE_LIMIT_LIMIT: z.coerce.number().int().positive().default(10),
+  CHATBOT_RATE_LIMIT_TTL: z.coerce.number().int().positive().default(60),
+  CHATBOT_RATE_LIMIT_LIMIT: z.coerce.number().int().positive().default(20),
 
   // --- Firebase Cloud Messaging (Android push) ----------------------------
   // Optional: absent keys => console/no-op push adapter is used.
@@ -108,6 +110,17 @@ export const envSchema = z.object({
   // path — resolved against this directory, so the deletion job can purge a
   // user's attachments without any path ever crossing the network boundary.
   JOURNAL_PHOTO_STORAGE_DIR: z.string().default('./data/journal-photos'),
+
+  // --- AI Assistant (in-app chatbot) -------------------------------------------
+  CHATBOT_ENABLED: booleanString,
+  CHATBOT_TIER_2_ENABLED: booleanString,
+  CHATBOT_PRIMARY_MODEL: z.string().default('llama-3.3-70b-versatile'),
+  CHATBOT_FALLBACK_MODEL: z.string().default('gemini-2.0-flash-exp'),
+  GROQ_API_KEY: z.string().optional().default(''),
+  GEMINI_API_KEY: z.string().optional().default(''),
+  SENTRY_DSN: z.string().optional().default(''),
+  LANGSMITH_API_KEY: z.string().optional().default(''),
+  LANGSMITH_PROJECT: z.string().optional().default('womanapp-chatbot'),
 });
 
 export type Env = z.infer<typeof envSchema>;

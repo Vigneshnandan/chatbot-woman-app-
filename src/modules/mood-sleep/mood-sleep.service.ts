@@ -9,6 +9,7 @@ import {
   MoodHistoryResponseDto,
   MoodLogResponseDto,
 } from './dto/mood.dto';
+import { CreateSymptomLogDto } from './dto/symptom.dto';
 import {
   CreateSleepLogDto,
   SleepHistoryResponseDto,
@@ -99,6 +100,45 @@ export class MoodSleepService {
     });
     await this.dashboardCache.invalidateUser(userId);
     return this.mapSleep(row);
+  }
+
+  async logSymptom(
+    userId: string,
+    dto: CreateSymptomLogDto,
+  ): Promise<{ id: string; tags: string[]; occurredAt: string }> {
+    const existing = await this.prisma.symptomLog.findUnique({
+      where: {
+        userId_clientGeneratedId: {
+          userId,
+          clientGeneratedId: dto.clientGeneratedId,
+        },
+      },
+    });
+    if (existing) {
+      return {
+        id: existing.id,
+        tags: existing.tags,
+        occurredAt: existing.occurredAt.toISOString(),
+      };
+    }
+
+    const occurredAt = dto.occurredAt
+      ? this.parseInstant(dto.occurredAt, 'occurredAt')
+      : new Date();
+    const row = await this.prisma.symptomLog.create({
+      data: {
+        userId,
+        clientGeneratedId: dto.clientGeneratedId,
+        occurredAt,
+        tags: dto.tags,
+      },
+    });
+    await this.dashboardCache.invalidateUser(userId);
+    return {
+      id: row.id,
+      tags: row.tags,
+      occurredAt: row.occurredAt.toISOString(),
+    };
   }
 
   async moodHistory(

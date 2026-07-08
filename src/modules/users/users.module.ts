@@ -1,5 +1,6 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
+import { ChatbotDataExporter } from '../chatbot/export/chatbot-data-exporter';
 import { JournalModule } from '../journal/journal.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { AccountLifecycleService } from './account-lifecycle.service';
@@ -55,6 +56,7 @@ import { UsersService } from './users.service';
     NotificationsDataExporter,
     InsightsDataExporter,
     JournalDataExporter,
+    ChatbotDataExporter,
     AccountPurgeProcessor,
     DataExportProcessor,
     // Nest has no built-in "multi" provider binding (unlike Angular) — this
@@ -74,6 +76,7 @@ import { UsersService } from './users.service';
         notifications: NotificationsDataExporter,
         insights: InsightsDataExporter,
         journal: JournalDataExporter,
+        chatbot: ChatbotDataExporter,
       ) => [
         account,
         cycles,
@@ -86,6 +89,7 @@ import { UsersService } from './users.service';
         notifications,
         insights,
         journal,
+        chatbot,
       ],
       inject: [
         AccountDataExporter,
@@ -99,6 +103,7 @@ import { UsersService } from './users.service';
         NotificationsDataExporter,
         InsightsDataExporter,
         JournalDataExporter,
+        ChatbotDataExporter,
       ],
     },
   ],

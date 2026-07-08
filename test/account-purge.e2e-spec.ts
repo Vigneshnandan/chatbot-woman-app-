@@ -158,6 +158,10 @@ describe('Account deletion — full purge (e2e)', () => {
     expect(withoutUnlock.body.data.water.logs.length).toBeGreaterThan(0);
     expect(withoutUnlock.body.data.journal).toMatchObject({ excluded: true });
 
+    // Chatbot export exists and is shaped correctly.
+    expect(withoutUnlock.body.data.chatbot).toBeDefined();
+    expect(Array.isArray(withoutUnlock.body.data.chatbot.conversations)).toBe(true);
+
     // With a valid unlock token: journal content is included.
     const unlock = await request(app.getHttpServer())
       .post('/api/v1/journal/unlock')
@@ -344,6 +348,24 @@ describe('Account deletion — full purge (e2e)', () => {
       data: { userId, action: 'login' },
     });
 
+    const chatConversation = await prisma.chatConversation.create({
+      data: { userId },
+    });
+    await prisma.chatMessage.create({
+      data: {
+        conversationId: chatConversation.id,
+        role: 'user',
+        content: 'Hello',
+      },
+    });
+    await prisma.chatMessage.create({
+      data: {
+        conversationId: chatConversation.id,
+        role: 'assistant',
+        content: 'Hi! How can I help?',
+      },
+    });
+
     // Sanity check: every seeded table actually has a row before deletion,
     // so the post-purge assertions below prove something real was removed.
     const tableCountsBefore = await Promise.all([
@@ -371,6 +393,8 @@ describe('Account deletion — full purge (e2e)', () => {
       prisma.auditLog.count({ where: { userId } }),
       prisma.refreshToken.count({ where: { userId } }),
       prisma.userProfile.count({ where: { userId } }),
+      prisma.chatConversation.count({ where: { userId } }),
+      prisma.chatMessage.count({ where: { conversation: { userId } } }),
     ]);
     expect(tableCountsBefore.every((count) => count > 0)).toBe(true);
 
@@ -422,6 +446,8 @@ describe('Account deletion — full purge (e2e)', () => {
       prisma.auditLog.count({ where: { userId } }),
       prisma.refreshToken.count({ where: { userId } }),
       prisma.userProfile.count({ where: { userId } }),
+      prisma.chatConversation.count({ where: { userId } }),
+      prisma.chatMessage.count({ where: { conversation: { userId } } }),
     ]);
     expect(tableCountsAfter.every((count) => count === 0)).toBe(true);
 

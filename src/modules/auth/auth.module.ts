@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Global, Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { APP_GUARD } from '@nestjs/core';
 import { AuthController } from './auth.controller';
@@ -20,6 +20,7 @@ import { TokenService } from './token.service';
  * application-wide purely by importing this module — Nest treats `APP_GUARD`
  * as a global multi-provider token regardless of which module declares it.
  */
+@Global()
 @Module({
   imports: [JwtModule.register({})],
   controllers: [AuthController],
@@ -32,5 +33,6 @@ import { TokenService } from './token.service';
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
   ],
+  exports: [TokenService],
 })
 export class AuthModule {}

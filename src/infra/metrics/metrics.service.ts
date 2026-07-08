@@ -11,19 +11,6 @@ const MONITORED_QUEUES = [
   'notifications',
 ] as const;
 
-/**
- * Prometheus metrics registry for the app: HTTP request latency/count
- * (verifies the p95 < 300ms / < 800ms targets — see docs/observability.md),
- * and BullMQ queue depth (waiting/active/delayed/failed job counts).
- *
- * Queue depth uses `Gauge`'s lazy `collect()` hook rather than a background
- * poller: the counts are only computed when something actually scrapes
- * `/metrics`, so an idle app doesn't spend cycles polling Redis for numbers
- * nobody's reading. Uses its own raw BullMQ `Queue` instances (read-only —
- * only `getJobCounts()` is ever called) rather than `@InjectQueue`, so this
- * module doesn't need to import every feature module that owns a queue just
- * to observe it.
- */
 @Injectable()
 export class MetricsService implements OnModuleDestroy {
   readonly registry = new client.Registry();
@@ -34,8 +21,19 @@ export class MetricsService implements OnModuleDestroy {
   readonly httpRequestsTotal: client.Counter<
     'method' | 'route' | 'status_code'
   >;
+  readonly chatbotMessagesTotal: client.Counter<'role'>;
+
+  readonly chatbotRequestsTotal: client.Counter<
+    'method' | 'route' | 'status_code'
+  >;
+  readonly chatbotRequestDuration: client.Histogram<
+    'method' | 'route' | 'status_code'
+  >;
+  readonly chatbotLlmFallbackTotal: client.Counter<'model'>;
+  readonly chatbotRateLimitHitsTotal: client.Counter<'route'>;
 
   private readonly queues: Queue[];
+  private chatbotMetricsRegistered = false;
 
   constructor(config: ConfigService) {
     client.collectDefaultMetrics({ register: this.registry });
@@ -44,10 +42,6 @@ export class MetricsService implements OnModuleDestroy {
       name: 'http_request_duration_seconds',
       help: 'HTTP request duration in seconds, labeled by method/route/status_code.',
       labelNames: ['method', 'route', 'status_code'],
-      // Bucket boundaries chosen around this project's own p95 targets
-      // (< 0.3s standard, < 0.8s aggregation endpoints — see the Global
-      // Context's performance targets) so those thresholds land on a bucket
-      // edge exactly, rather than needing interpolation between buckets.
       buckets: [0.01, 0.05, 0.1, 0.2, 0.3, 0.5, 0.8, 1, 2, 5],
       registers: [this.registry],
     });
@@ -56,6 +50,42 @@ export class MetricsService implements OnModuleDestroy {
       name: 'http_requests_total',
       help: 'Total HTTP requests, labeled by method/route/status_code — the basis for an error-rate alert (5xx / total).',
       labelNames: ['method', 'route', 'status_code'],
+      registers: [this.registry],
+    });
+
+    this.chatbotMessagesTotal = new client.Counter({
+      name: 'chatbot_messages_total',
+      help: 'Total chatbot messages persisted, labeled by message role.',
+      labelNames: ['role'],
+      registers: [this.registry],
+    });
+
+    this.chatbotRequestsTotal = new client.Counter({
+      name: 'chatbot_requests_total',
+      help: 'Total chatbot requests, labeled by method/route/status_code.',
+      labelNames: ['method', 'route', 'status_code'],
+      registers: [this.registry],
+    });
+
+    this.chatbotRequestDuration = new client.Histogram({
+      name: 'chatbot_request_duration_seconds',
+      help: 'Chatbot request duration in seconds.',
+      labelNames: ['method', 'route', 'status_code'],
+      buckets: [0.01, 0.05, 0.1, 0.2, 0.3, 0.5, 0.8, 1, 2, 5],
+      registers: [this.registry],
+    });
+
+    this.chatbotLlmFallbackTotal = new client.Counter({
+      name: 'chatbot_llm_fallback_total',
+      help: 'Total LLM fallback invocations, labeled by model.',
+      labelNames: ['model'],
+      registers: [this.registry],
+    });
+
+    this.chatbotRateLimitHitsTotal = new client.Counter({
+      name: 'chatbot_rate_limit_hits_total',
+      help: 'Total chatbot rate-limit hits, labeled by route.',
+      labelNames: ['route'],
       registers: [this.registry],
     });
 
@@ -88,6 +118,22 @@ export class MetricsService implements OnModuleDestroy {
 
   async metricsText(): Promise<string> {
     return this.registry.metrics();
+  }
+
+  registerChatbotMetrics(): void {
+    if (this.chatbotMetricsRegistered) {
+      return;
+    }
+    this.chatbotMessagesTotal.inc({ role: 'user' }, 0);
+    this.chatbotMessagesTotal.inc({ role: 'assistant' }, 0);
+    this.chatbotMessagesTotal.inc({ role: 'system' }, 0);
+    this.chatbotRequestsTotal.inc({ method: 'POST', route: '/chatbot/conversations/:id/messages', status_code: '200' }, 0);
+    this.chatbotRequestsTotal.inc({ method: 'WS', route: '/ws/chatbot', status_code: '200' }, 0);
+    this.chatbotLlmFallbackTotal.inc({ model: 'primary' }, 0);
+    this.chatbotLlmFallbackTotal.inc({ model: 'fallback' }, 0);
+    this.chatbotRateLimitHitsTotal.inc({ route: '/chatbot/conversations/:id/messages' }, 0);
+    this.chatbotRateLimitHitsTotal.inc({ route: '/ws/chatbot' }, 0);
+    this.chatbotMetricsRegistered = true;
   }
 
   get contentType(): string {

@@ -6,6 +6,8 @@ const baseEnv = {
   REDIS_URL: 'redis://localhost:6379',
   JWT_ACCESS_SECRET: 'a'.repeat(32),
   JWT_REFRESH_SECRET: 'b'.repeat(32),
+  CHATBOT_ENABLED: 'false',
+  CHATBOT_TIER_2_ENABLED: 'false',
 };
 
 describe('validateEnv', () => {
