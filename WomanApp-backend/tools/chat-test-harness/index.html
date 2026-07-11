@@ -1,0 +1,982 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chatbot API Test Harness</title>
+<script src="https://cdn.socket.io/4.8.3/socket.io.min.js"></script>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #1a1a2e; color: #e0e0e0; padding: 0; height: 100vh; display: flex; flex-direction: column; }
+a { color: #6a9ae0; text-decoration: none; }
+
+/* Header */
+.header { background: #16213e; border-bottom: 1px solid #0f3460; padding: 10px 20px; display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
+.header h1 { font-size: 1.15rem; color: #a0a0c0; margin: 0; }
+
+/* ===== LAYOUT ===== */
+.app-layout { display: flex; flex: 1; min-height: 0; }
+
+/* Sidebar */
+.sidebar { width: 280px; min-width: 280px; background: #16213e; border-right: 1px solid #0f3460; display: flex; flex-direction: column; flex-shrink: 0; }
+.sidebar-header { padding: 10px 12px; border-bottom: 1px solid #0f3460; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.sidebar-header .btn { font-size: 0.75rem; padding: 0.3rem 0.55rem; }
+.sidebar-list { flex: 1; overflow-y: auto; padding: 4px 0; }
+.sidebar-item { display: flex; align-items: center; padding: 8px 12px; cursor: pointer; border-left: 3px solid transparent; transition: background 0.1s; gap: 6px; }
+.sidebar-item:hover { background: #1a2a4e; }
+.sidebar-item.active { background: #1e3a5f; border-left-color: #4361ee; }
+.sidebar-item .si-info { flex: 1; min-width: 0; }
+.sidebar-item .si-title { font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #d0d0e0; }
+.sidebar-item .si-meta { font-size: 0.65rem; color: #5a6a8a; margin-top: 2px; }
+.sidebar-item .btn-del { background: transparent; border: none; color: #5a3a3a; cursor: pointer; font-size: 0.85rem; padding: 2px 4px; border-radius: 3px; line-height: 1; flex-shrink: 0; }
+.sidebar-item .btn-del:hover { color: #ef4444; background: #2a1a1a; }
+.sidebar-empty { color: #4a5a7a; font-size: 0.8rem; text-align: center; padding: 2rem 1rem; }
+
+/* Main */
+.main { flex: 1; display: flex; flex-direction: column; min-width: 0; padding: 16px 20px; overflow-y: auto; }
+.main-content { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+
+/* Status bar */
+.status-bar { background: #16213e; border: 1px solid #0f3460; border-radius: 6px; padding: 8px 14px; margin-bottom: 12px; font-size: 0.8rem; display: flex; gap: 1.25rem; flex-wrap: wrap; }
+.status-item { display: flex; gap: 0.35rem; align-items: center; }
+.status-label { color: #7a7a9a; }
+.status-value { color: #e0e0e0; font-weight: 500; }
+.status-value.ok { color: #4ade80; }
+.status-value.warn { color: #facc15; }
+.status-value.err { color: #f87171; }
+
+/* Cards */
+.card { background: #16213e; border: 1px solid #0f3460; border-radius: 6px; padding: 1rem 1.1rem; margin-bottom: 0.85rem; }
+.card-title { font-size: 0.85rem; font-weight: 600; color: #a0a0c0; margin-bottom: 0.6rem; }
+.form-row { display: flex; gap: 0.5rem; align-items: flex-end; flex-wrap: wrap; }
+.form-group { display: flex; flex-direction: column; gap: 0.2rem; }
+.form-group label { font-size: 0.7rem; color: #7a7a9a; text-transform: uppercase; letter-spacing: 0.5px; }
+input, button, textarea { font: inherit; }
+input, textarea { background: #0f3460; border: 1px solid #1a3a6a; border-radius: 4px; padding: 0.4rem 0.6rem; color: #e0e0e0; outline: none; }
+input:focus, textarea:focus { border-color: #4361ee; }
+input::placeholder, textarea::placeholder { color: #4a6a8a; }
+
+.btn { border: none; border-radius: 4px; padding: 0.4rem 0.9rem; cursor: pointer; font-size: 0.8rem; font-weight: 500; transition: background 0.15s; }
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn-primary { background: #4361ee; color: #fff; }
+.btn-primary:hover:not(:disabled) { background: #3a56d4; }
+.btn-success { background: #22c55e; color: #fff; }
+.btn-success:hover:not(:disabled) { background: #16a34a; }
+.btn-danger { background: #ef4444; color: #fff; }
+.btn-danger:hover:not(:disabled) { background: #dc2626; }
+.btn-outline { background: transparent; border: 1px solid #4361ee; color: #4361ee; }
+.btn-outline:hover:not(:disabled) { background: #4361ee22; }
+.btn-sm { font-size: 0.7rem; padding: 0.22rem 0.5rem; }
+
+.response-area { background: #0a0a1a; border: 1px solid #0f3460; border-radius: 4px; padding: 0.65rem 0.75rem; margin-top: 0.6rem; font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace; font-size: 0.76rem; white-space: pre-wrap; word-break: break-all; max-height: 200px; overflow-y: auto; color: #7ad; }
+.response-area .error { color: #f87171; }
+.response-area .ok { color: #4ade80; }
+
+/* Mode toggle */
+.mode-toggle { display: flex; gap: 0; margin-bottom: 0.6rem; }
+.mode-toggle .btn { border-radius: 0; border: 1px solid #4361ee; font-size: 0.75rem; padding: 0.3rem 0.7rem; }
+.mode-toggle .btn:first-child { border-radius: 4px 0 0 4px; }
+.mode-toggle .btn:last-child { border-radius: 0 4px 4px 0; }
+.mode-toggle .btn.active { background: #4361ee; color: #fff; }
+.mode-toggle .btn:not(.active) { background: transparent; color: #4361ee; }
+.mode-note { font-size: 0.7rem; color: #facc15; margin-bottom: 0.4rem; padding: 0.25rem 0.5rem; background: #1a1a0a; border: 1px solid #3a3a1a; border-radius: 4px; display: none; }
+.mode-note.visible { display: block; }
+
+/* Chat bubbles */
+.chat-log { flex: 1; display: flex; flex-direction: column; gap: 0.75rem; padding: 0.4rem 0; min-height: 100px; max-height: 420px; overflow-y: auto; }
+.chat-bubble { max-width: 88%; padding: 0.55rem 0.75rem; border-radius: 8px; font-size: 0.85rem; line-height: 1.4; position: relative; }
+.chat-bubble.user { align-self: flex-end; background: #1e3a5f; border: 1px solid #2a4a7a; }
+.chat-bubble.assistant { align-self: flex-start; background: #1a2a3e; border: 1px solid #2a3a4e; }
+.chat-bubble.error-bubble { align-self: flex-start; background: #2e1a1a; border: 1px solid #5a2a2a; }
+.chat-bubble .role-tag { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.6px; color: #7a7a9a; margin-bottom: 0.2rem; }
+.chat-bubble.user .role-tag { color: #6a9ae0; text-align: right; }
+.chat-bubble.error-bubble .role-tag { color: #f87171; }
+.chat-bubble .content { white-space: pre-wrap; word-break: break-word; }
+.chat-bubble .streaming-cursor::after { content: '\u2588'; animation: blink 0.6s step-end infinite; color: #4ade80; }
+@keyframes blink { 50% { opacity: 0; } }
+.chat-bubble .timestamp { font-size: 0.62rem; color: #4a5a6a; margin-top: 0.25rem; }
+.chat-bubble .msg-id { font-size: 0.58rem; color: #3a4a5a; margin-top: 0.1rem; font-family: 'SF Mono', 'Consolas', monospace; }
+
+.proposed-action { margin-top: 0.5rem; background: #0f1a2a; border: 1px solid #3a5a3a; border-radius: 6px; padding: 0.5rem 0.65rem; font-size: 0.78rem; }
+.proposed-action .pa-title { color: #6acc6a; font-weight: 600; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.3rem; }
+.proposed-action .pa-field { margin-bottom: 0.2rem; }
+.proposed-action .pa-label { color: #7a9a7a; }
+.proposed-action .pa-summary { color: #b0d0b0; }
+.proposed-action .pa-args { font-family: 'SF Mono', 'Consolas', monospace; font-size: 0.71rem; color: #8ac; background: #0a0a1a; padding: 0.25rem 0.35rem; border-radius: 3px; margin: 0.15rem 0 0.3rem; white-space: pre-wrap; word-break: break-all; }
+.action-buttons { display: flex; gap: 0.35rem; margin-top: 0.35rem; }
+.action-result { margin-top: 0.3rem; font-size: 0.73rem; }
+.action-result.confirmed { color: #4ade80; }
+.action-result.rejected { color: #f87171; }
+.action-result .ar-json { font-family: 'SF Mono', 'Consolas', monospace; color: #7ad; white-space: pre-wrap; word-break: break-all; }
+
+.flag-area { margin-top: 0.35rem; display: flex; gap: 0.35rem; align-items: center; }
+.flag-area .flagged-badge { color: #4ade80; font-weight: 600; font-size: 0.72rem; }
+
+.send-row { display: flex; gap: 0.5rem; margin-top: 0.6rem; flex-shrink: 0; }
+.send-row textarea { flex: 1; resize: vertical; min-height: 40px; max-height: 100px; padding: 0.45rem; }
+
+/* Overlay / alert toast */
+.alert-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.65); z-index: 1000; align-items: center; justify-content: center; }
+.alert-overlay.visible { display: flex; }
+.alert-box { background: #1a1a2e; border: 1px solid #ef4444; border-radius: 8px; padding: 1.5rem 2rem; max-width: 480px; text-align: center; }
+.alert-box .alert-title { font-size: 1rem; font-weight: 600; color: #f87171; margin-bottom: 0.5rem; }
+.alert-box .alert-msg { font-size: 0.85rem; color: #d0d0e0; margin-bottom: 1rem; }
+.alert-box .btn { min-width: 100px; }
+
+/* Debug panel */
+.debug-panel { background: #0e0e1a; border: 1px solid #2a2a3a; border-radius: 6px; margin-top: 0.5rem; flex-shrink: 0; }
+.debug-panel summary { cursor: pointer; padding: 0.4rem 0.7rem; font-size: 0.75rem; color: #5a6a8a; font-family: 'SF Mono', 'Consolas', monospace; user-select: none; }
+.debug-panel summary:hover { color: #7a8aaa; }
+.debug-content { padding: 0.5rem 0.7rem 0.7rem; font-family: 'SF Mono', 'Consolas', monospace; font-size: 0.7rem; max-height: 260px; overflow-y: auto; }
+.debug-content .dc-section { margin-bottom: 0.5rem; }
+.debug-content .dc-label { color: #5a6a7a; margin-bottom: 0.15rem; }
+.debug-content .dc-label.req { color: #6a9ae0; }
+.debug-content .dc-label.res { color: #4ade80; }
+.debug-content pre { background: #0a0a12; padding: 0.3rem 0.4rem; border-radius: 3px; white-space: pre-wrap; word-break: break-all; color: #8a9aaa; margin: 0; }
+.debug-content .empty { color: #3a4a5a; font-style: italic; }
+
+/* Utility */
+.hidden { display: none !important; }
+.error-text { color: #f87171; }
+.ok-text { color: #4ade80; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>Chatbot API Test Harness</h1>
+  <div>
+    <button class="btn btn-outline btn-sm" id="debugToggleBtn">Debug: Off</button>
+  </div>
+</div>
+
+<div class="app-layout">
+  <!-- SIDEBAR -->
+  <div class="sidebar">
+    <div class="sidebar-header">
+      <button class="btn btn-outline btn-sm" id="refreshConversationsBtn" disabled>&#x21bb; Refresh</button>
+      <button class="btn btn-success btn-sm" id="newConvBtn" disabled>+ New</button>
+    </div>
+    <div class="sidebar-list" id="conversationList">
+      <div class="sidebar-empty">Log in to see conversations.</div>
+    </div>
+  </div>
+
+  <!-- MAIN -->
+  <div class="main">
+    <div class="main-content">
+
+      <!-- Login card (always visible when not logged in) -->
+      <div class="card" id="loginCard">
+        <div class="card-title">Login</div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="email">Email</label>
+            <input type="email" id="email" placeholder="email@example.com" value="jane@example.com">
+          </div>
+          <div class="form-group">
+            <label for="password">Password</label>
+            <input type="password" id="password" placeholder="password">
+          </div>
+          <button class="btn btn-primary" id="loginBtn">Login</button>
+        </div>
+        <div class="response-area" id="loginResponse">Waiting...</div>
+      </div>
+
+      <!-- Status bar -->
+      <div class="status-bar" id="statusBar">
+        <div class="status-item">
+          <span class="status-label">Auth:</span>
+          <span class="status-value warn" id="authStatus">Not logged in</span>
+        </div>
+        <div class="status-item">
+          <span class="status-label">Conversation:</span>
+          <span class="status-value warn" id="conversationStatus">None</span>
+        </div>
+        <div class="status-item">
+          <span class="status-label">Socket:</span>
+          <span class="status-value warn" id="socketStatus">N/A</span>
+        </div>
+      </div>
+
+      <!-- Chat card -->
+      <div class="card" id="chatCard">
+        <div class="card-title">Chat</div>
+        <div class="mode-toggle">
+          <button class="btn btn-sm active" id="modeRestBtn">REST</button>
+          <button class="btn btn-sm" id="modeStreamBtn">Streaming (WS)</button>
+        </div>
+        <div class="mode-note" id="modeNote">quick-log actions require REST mode</div>
+        <div class="chat-log" id="chatLog">
+          <div style="color:#4a6a8a; text-align:center; padding:1rem;">Select a conversation to start chatting.</div>
+        </div>
+        <div class="send-row">
+          <textarea id="messageInput" placeholder="Type a message... (1-2000 chars)" disabled></textarea>
+          <button class="btn btn-primary" id="sendBtn" disabled>Send (REST)</button>
+        </div>
+      </div>
+
+      <!-- Alert overlay -->
+      <div class="alert-overlay" id="alertOverlay">
+        <div class="alert-box">
+          <div class="alert-title" id="alertTitle">Error</div>
+          <div class="alert-msg" id="alertMsg"></div>
+          <button class="btn btn-primary" id="alertOkBtn">OK</button>
+        </div>
+      </div>
+
+      <!-- Debug panel -->
+      <details class="debug-panel" id="debugPanel" open>
+        <summary>&#x25b6; Debug Log <span id="debugBadge" style="color:#5a6a8a;">(no requests yet)</span></summary>
+        <div class="debug-content" id="debugContent">
+          <div class="empty">No requests recorded yet.</div>
+        </div>
+      </details>
+
+    </div>
+  </div>
+</div>
+
+<script>
+// ======================= CONFIG =======================
+const API_BASE = 'http://localhost:3000/api/v1';
+const WS_NAMESPACE = '/ws/chatbot';
+const WS_BASE = API_BASE.replace('/api/v1', '');
+
+// ======================= STATE =======================
+let accessToken = null;
+let currentEmail = null;
+let currentConversationId = null;
+let activeMode = 'rest';
+let conversations = [];
+let debugEnabled = true;
+
+// Socket.IO
+let socket = null;
+let socketState = 'disconnected';
+let streamBubbleEl = null;
+let streamContent = '';
+
+// Debug log (last request+response)
+let lastDebug = null;
+
+// ======================= DOM REFS =======================
+const authStatus = document.getElementById('authStatus');
+const conversationStatus = document.getElementById('conversationStatus');
+const socketStatus = document.getElementById('socketStatus');
+const loginResponse = document.getElementById('loginResponse');
+const loginBtn = document.getElementById('loginBtn');
+const emailInput = document.getElementById('email');
+const passwordInput = document.getElementById('password');
+const loginCard = document.getElementById('loginCard');
+const chatLog = document.getElementById('chatLog');
+const messageInput = document.getElementById('messageInput');
+const sendBtn = document.getElementById('sendBtn');
+const modeRestBtn = document.getElementById('modeRestBtn');
+const modeStreamBtn = document.getElementById('modeStreamBtn');
+const modeNote = document.getElementById('modeNote');
+const conversationList = document.getElementById('conversationList');
+const refreshConversationsBtn = document.getElementById('refreshConversationsBtn');
+const newConvBtn = document.getElementById('newConvBtn');
+const alertOverlay = document.getElementById('alertOverlay');
+const alertTitle = document.getElementById('alertTitle');
+const alertMsg = document.getElementById('alertMsg');
+const alertOkBtn = document.getElementById('alertOkBtn');
+const debugPanel = document.getElementById('debugPanel');
+const debugContent = document.getElementById('debugContent');
+const debugBadge = document.getElementById('debugBadge');
+const debugToggleBtn = document.getElementById('debugToggleBtn');
+
+// ======================= ERROR HANDLING =======================
+function showAlert(title, msg) {
+  alertTitle.textContent = title;
+  alertMsg.textContent = msg;
+  alertOverlay.classList.add('visible');
+}
+
+alertOkBtn.addEventListener('click', () => {
+  alertOverlay.classList.remove('visible');
+});
+
+// ======================= CENTRALISED API CALL =======================
+const REQUEST_LOG = [];
+
+async function apiRequest(method, path, opts) {
+  if (!opts) opts = {};
+  const headers = {};
+
+  // Build URL
+  let url = `${API_BASE}${path}`;
+  let body = undefined;
+
+  if (opts.authenticated !== false && accessToken) {
+    headers['Authorization'] = `Bearer ${accessToken}`;
+  }
+
+  if (opts.json !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(opts.json);
+  }
+
+  // Determine if body is empty intentionally
+  if (body === undefined && opts.sendEmptyBody) {
+    headers['Content-Type'] = 'application/json';
+    body = '';
+  }
+
+  // For DELETE with no body
+  if (method === 'DELETE') {
+    // No content-type needed
+  }
+
+  const reqInfo = {
+    method,
+    url,
+    headers: { ...headers },
+    body: body !== undefined ? body : undefined,
+  };
+
+  let status, respBody, respHeaders;
+  try {
+    const res = await fetch(url, { method, headers, body: body !== undefined ? body : undefined, credentials: 'include' });
+    status = res.status;
+    respHeaders = {};
+    res.headers.forEach((v, k) => { respHeaders[k] = v; });
+
+    // Try to parse JSON; on fail treat as text
+    const text = await res.text();
+    try {
+      respBody = JSON.parse(text);
+    } catch {
+      respBody = text;
+    }
+
+    // Debug logging
+    if (debugEnabled) {
+      lastDebug = { req: reqInfo, res: { status, headers: respHeaders, body: respBody } };
+      REQUEST_LOG.push(lastDebug);
+      renderDebug();
+    }
+
+    // Error handling: 401 → session expired
+    if (status === 401) {
+      // Could be token expired — show alert
+      const code = respBody?.error?.code || 'UNAUTHORIZED';
+      const msg = respBody?.error?.message || 'Authentication failed.';
+      if (accessToken) {
+        // We had a token, it's expired
+        showAlert('Session Expired', msg + '\n\nPlease log in again.');
+        resetAuth();
+        return { ok: false, status, data: respBody, code: 'AUTH_EXPIRED' };
+      }
+      return { ok: false, status, data: respBody, code };
+    }
+
+    // 429 → rate limited
+    if (status === 429) {
+      const retryAfter = respHeaders['retry-after'] || '';
+      const code = respBody?.error?.code || 'RATE_LIMITED';
+      const msg = respBody?.error?.message || 'Rate limited.';
+      showAlert('Rate Limited', retryAfter
+        ? `Retry after ${retryAfter} seconds.\n\n${msg}`
+        : msg);
+      return { ok: false, status, data: respBody, code };
+    }
+
+    // 5xx → show error envelope
+    if (status >= 500) {
+      const code = respBody?.error?.code || 'SERVER_ERROR';
+      const msg = respBody?.error?.message || 'Internal server error.';
+      const details = respBody?.error?.details;
+      let detailStr = '';
+      if (details) {
+        try { detailStr = '\n\nDetails:\n' + JSON.stringify(details, null, 2); } catch {}
+      }
+      showAlert(`Server Error (${status})`, `${code}: ${msg}${detailStr}`);
+      return { ok: false, status, data: respBody, code };
+    }
+
+    return { ok: status >= 200 && status < 300, status, data: respBody, code: null };
+
+  } catch (err) {
+    // Network error — could be CORS, DNS, or backend down
+    const isCors = err.message && (err.message.includes('CORS') || err.message.includes('cors') || err.message.includes('Failed to fetch'));
+    const msg = isCors
+      ? `CORS error — the backend at ${API_BASE} rejected the request.\n\n`
+        + `Make sure:\n`
+        + `  1. The backend is running on port 3000\n`
+        + `  2. The test harness origin (${location.origin}) is in CORS_ORIGINS in .env\n`
+        + `  3. You're serving this file via HTTP, not file:// (current: ${location.protocol})`
+      : `Could not reach the server.\n\n${err.message}`;
+    if (debugEnabled) {
+      lastDebug = { req: reqInfo, res: { status: 0, headers: {}, body: msg } };
+      REQUEST_LOG.push(lastDebug);
+      renderDebug();
+    }
+    showAlert(isCors ? 'CORS / Connection Error' : 'Network Error', msg);
+    return { ok: false, status: 0, data: null, code: 'NETWORK_ERROR' };
+  }
+}
+
+function resetAuth() {
+  accessToken = null;
+  currentEmail = null;
+  currentConversationId = null;
+  conversations = [];
+  renderConversationList();
+  disconnectSocket();
+  updateStatusBar();
+  chatLog.innerHTML = '<div style="color:#4a6a8a; text-align:center; padding:1rem;">Select a conversation to start chatting.</div>';
+}
+
+// ======================= SOCKET.IO =======================
+function connectSocket() {
+  if (socket) { socket.disconnect(); socket = null; }
+  if (!accessToken) { setSocketState('disconnected'); return; }
+  setSocketState('connecting');
+  socket = io(WS_BASE + WS_NAMESPACE, {
+    auth: { token: accessToken },
+    transports: ['websocket', 'polling'],
+  });
+  socket.on('connect', () => setSocketState('connected'));
+  socket.on('disconnect', () => setSocketState('disconnected'));
+  socket.on('connect_error', () => setSocketState('error'));
+  socket.on('chatbot:token', (data) => {
+    if (streamBubbleEl) {
+      streamContent += (data.text || '');
+      const contentDiv = streamBubbleEl.querySelector('.content');
+      contentDiv.innerHTML = escapeHtml(streamContent) + '<span class="streaming-cursor"></span>';
+      chatLog.scrollTop = chatLog.scrollHeight;
+    }
+  });
+  socket.on('chatbot:done', () => {
+    if (streamBubbleEl) {
+      const contentDiv = streamBubbleEl.querySelector('.content');
+      contentDiv.textContent = streamContent;
+      streamBubbleEl = null;
+      streamContent = '';
+      sendBtn.disabled = false;
+      sendBtn.textContent = 'Send (WS)';
+    }
+  });
+  socket.on('error', (data) => {
+    if (streamBubbleEl) {
+      streamBubbleEl.querySelector('.content').textContent = streamContent || '(no output)';
+      streamBubbleEl = null;
+      streamContent = '';
+    }
+    sendBtn.disabled = false;
+    sendBtn.textContent = 'Send (WS)';
+    appendErrorBubble(`${data.code}: ${data.message}`);
+  });
+}
+
+function disconnectSocket() {
+  if (socket) { socket.disconnect(); socket = null; }
+  setSocketState('disconnected');
+}
+
+function setSocketState(state) {
+  socketState = state;
+  socketStatus.className = 'status-value';
+  switch (state) {
+    case 'connected': socketStatus.textContent = 'Connected'; socketStatus.className = 'status-value ok'; break;
+    case 'connecting': socketStatus.textContent = 'Connecting...'; socketStatus.className = 'status-value warn'; break;
+    case 'error': socketStatus.textContent = 'Error'; socketStatus.className = 'status-value err'; break;
+    default: socketStatus.textContent = activeMode === 'streaming' ? 'Disconnected' : 'N/A'; socketStatus.className = 'status-value warn';
+  }
+}
+
+// ======================= MODE TOGGLE =======================
+function setMode(mode) {
+  activeMode = mode;
+  modeRestBtn.classList.toggle('active', mode === 'rest');
+  modeStreamBtn.classList.toggle('active', mode === 'streaming');
+  modeNote.classList.toggle('visible', mode === 'streaming');
+  if (mode === 'streaming') { connectSocket(); sendBtn.textContent = 'Send (WS)'; }
+  else { disconnectSocket(); sendBtn.textContent = 'Send (REST)'; }
+  updateSendBtn();
+}
+
+modeRestBtn.addEventListener('click', () => setMode('rest'));
+modeStreamBtn.addEventListener('click', () => setMode('streaming'));
+
+// ======================= UPDATE UI =======================
+function updateStatusBar() {
+  if (accessToken && currentEmail) {
+    authStatus.textContent = `Logged in as ${currentEmail}`;
+    authStatus.className = 'status-value ok';
+  } else {
+    authStatus.textContent = 'Not logged in';
+    authStatus.className = 'status-value warn';
+  }
+  if (currentConversationId) {
+    conversationStatus.textContent = currentConversationId;
+    conversationStatus.className = 'status-value ok';
+  } else {
+    conversationStatus.textContent = 'None';
+    conversationStatus.className = 'status-value';
+  }
+  loginCard.style.display = accessToken ? 'none' : 'block';
+  newConvBtn.disabled = !accessToken;
+  refreshConversationsBtn.disabled = !accessToken;
+  updateSendBtn();
+}
+
+function updateSendBtn() {
+  const hasConv = !!currentConversationId && !!accessToken;
+  const streamingBusy = activeMode === 'streaming' && streamBubbleEl !== null;
+  messageInput.disabled = !hasConv;
+  sendBtn.disabled = !hasConv || streamingBusy;
+}
+
+// ======================= CONVERSATIONS LIST =======================
+function renderConversationList() {
+  conversationList.innerHTML = '';
+  if (!accessToken) {
+    conversationList.innerHTML = '<div class="sidebar-empty">Log in to see conversations.</div>';
+    return;
+  }
+  if (conversations.length === 0) {
+    conversationList.innerHTML = '<div class="sidebar-empty">No conversations yet.</div>';
+    return;
+  }
+  for (const conv of conversations) {
+    const item = document.createElement('div');
+    item.className = 'sidebar-item' + (conv.id === currentConversationId ? ' active' : '');
+
+    const info = document.createElement('div');
+    info.className = 'si-info';
+
+    const title = document.createElement('div');
+    title.className = 'si-title';
+    // Use first message content as title hint, else fallback
+    const firstMsg = conv.messages && conv.messages.length > 0 ? conv.messages[0].content : null;
+    title.textContent = firstMsg
+      ? (firstMsg.length > 50 ? firstMsg.substring(0, 50) + '...' : firstMsg)
+      : `Conversation ${conv.id.substring(0, 8)}`;
+    info.appendChild(title);
+
+    const meta = document.createElement('div');
+    meta.className = 'si-meta';
+    const d = new Date(conv.updatedAt);
+    meta.textContent = `${d.toLocaleDateString()} ${d.toLocaleTimeString()} \u2022 ${conv.messages ? conv.messages.length : 0} msgs`;
+    info.appendChild(meta);
+
+    item.appendChild(info);
+
+    const delBtn = document.createElement('button');
+    delBtn.className = 'btn-del';
+    delBtn.textContent = '\u2716';
+    delBtn.title = 'Delete conversation';
+    delBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await deleteConversation(conv.id);
+    });
+    item.appendChild(delBtn);
+
+    item.addEventListener('click', () => selectConversation(conv.id));
+    conversationList.appendChild(item);
+  }
+}
+
+async function fetchConversations() {
+  const result = await apiRequest('GET', '/chatbot/conversations', { authenticated: true });
+  if (result.ok && Array.isArray(result.data)) {
+    conversations = result.data;
+  } else {
+    // If AUTH_EXPIRED, already handled
+    if (result.code !== 'AUTH_EXPIRED') {
+      conversations = [];
+    }
+  }
+  renderConversationList();
+}
+
+async function selectConversation(convId) {
+  // If already selected, maybe just refetch messages
+  // We need the full conversation data including messages
+  // The list already has full messages, but we should refetch for fresh data
+  const result = await apiRequest('GET', `/chatbot/conversations`, { authenticated: true });
+  if (!result.ok) {
+    if (result.code === 'AUTH_EXPIRED') return;
+    return;
+  }
+  const conv = (result.data || []).find(c => c.id === convId);
+  if (!conv) {
+    showAlert('Not Found', 'Conversation not found. It may have been deleted.');
+    return;
+  }
+  currentConversationId = convId;
+  renderMessages(conv);
+  updateStatusBar();
+  renderConversationList();
+}
+
+async function deleteConversation(convId) {
+  const result = await apiRequest('DELETE', `/chatbot/conversations/${convId}`, { authenticated: true, sendEmptyBody: true });
+  if (!result.ok) {
+    if (result.code === 'AUTH_EXPIRED') return;
+    return;
+  }
+  // Remove from local list
+  conversations = conversations.filter(c => c.id !== convId);
+  if (currentConversationId === convId) {
+    currentConversationId = null;
+    chatLog.innerHTML = '<div style="color:#4a6a8a; text-align:center; padding:1rem;">Select a conversation to start chatting.</div>';
+  }
+  renderConversationList();
+  updateStatusBar();
+}
+
+refreshConversationsBtn.addEventListener('click', fetchConversations);
+
+// ======================= CONVERSATION CREATE =======================
+newConvBtn.addEventListener('click', async () => {
+  newConvBtn.disabled = true;
+  newConvBtn.textContent = 'Creating...';
+  const result = await apiRequest('POST', '/chatbot/conversations', { authenticated: true, json: {} });
+  newConvBtn.disabled = false;
+  newConvBtn.textContent = '+ New';
+  if (result.ok) {
+    currentConversationId = result.data.id;
+    // Refresh list
+    await fetchConversations();
+    renderMessages(result.data);
+  } else if (result.code === 'AUTH_EXPIRED') {
+    return;
+  }
+  updateStatusBar();
+});
+
+// ======================= RENDER CHAT =======================
+function renderMessages(conversation) {
+  chatLog.innerHTML = '';
+  for (const msg of conversation.messages) {
+    appendMessageBubble(msg);
+  }
+  chatLog.scrollTop = chatLog.scrollHeight;
+}
+
+function appendMessageBubble(msg) {
+  const bubble = document.createElement('div');
+  bubble.className = `chat-bubble ${msg.role}`;
+
+  const roleTag = document.createElement('div');
+  roleTag.className = 'role-tag';
+  roleTag.textContent = msg.role;
+  bubble.appendChild(roleTag);
+
+  const contentDiv = document.createElement('div');
+  contentDiv.className = 'content';
+  contentDiv.textContent = msg.content;
+  bubble.appendChild(contentDiv);
+
+  if (msg.role === 'assistant' && msg.proposedAction) {
+    appendProposedAction(bubble, msg);
+  }
+  if (msg.role === 'assistant') {
+    appendFlagArea(bubble, msg);
+  }
+
+  const ts = document.createElement('div');
+  ts.className = 'timestamp';
+  ts.textContent = new Date(msg.createdAt).toLocaleTimeString();
+  bubble.appendChild(ts);
+
+  const mid = document.createElement('div');
+  mid.className = 'msg-id';
+  mid.textContent = `id: ${msg.id}`;
+  bubble.appendChild(mid);
+
+  chatLog.appendChild(bubble);
+}
+
+function appendErrorBubble(text) {
+  const bubble = document.createElement('div');
+  bubble.className = 'chat-bubble error-bubble';
+  const tag = document.createElement('div');
+  tag.className = 'role-tag';
+  tag.textContent = 'error';
+  bubble.appendChild(tag);
+  const content = document.createElement('div');
+  content.className = 'content';
+  content.innerHTML = escapeHtml(text);
+  bubble.appendChild(content);
+  chatLog.appendChild(bubble);
+  chatLog.scrollTop = chatLog.scrollHeight;
+}
+
+function appendProposedAction(bubble, msg) {
+  const pa = msg.proposedAction;
+  const paBlock = document.createElement('div');
+  paBlock.className = 'proposed-action';
+
+  const paTitle = document.createElement('div');
+  paTitle.className = 'pa-title';
+  paTitle.textContent = 'Proposed Action';
+  paBlock.appendChild(paTitle);
+
+  const toolField = document.createElement('div');
+  toolField.className = 'pa-field';
+  toolField.innerHTML = `<span class="pa-label">Tool:</span> <span class="pa-summary">${escapeHtml(pa.toolName)}</span>`;
+  paBlock.appendChild(toolField);
+
+  const summaryField = document.createElement('div');
+  summaryField.className = 'pa-field';
+  summaryField.innerHTML = `<span class="pa-label">Summary:</span> <span class="pa-summary">${escapeHtml(pa.summary)}</span>`;
+  paBlock.appendChild(summaryField);
+
+  const argsLabel = document.createElement('div');
+  argsLabel.className = 'pa-label';
+  argsLabel.textContent = 'Arguments:';
+  paBlock.appendChild(argsLabel);
+
+  const argsPre = document.createElement('div');
+  argsPre.className = 'pa-args';
+  argsPre.innerHTML = syntaxHighlight(pa.arguments);
+  paBlock.appendChild(argsPre);
+
+  const actionBtns = document.createElement('div');
+  actionBtns.className = 'action-buttons';
+  const confirmBtn = document.createElement('button');
+  confirmBtn.className = 'btn btn-success btn-sm';
+  confirmBtn.textContent = 'Confirm';
+  confirmBtn.addEventListener('click', () => handleConfirm(msg.id));
+  const rejectBtn = document.createElement('button');
+  rejectBtn.className = 'btn btn-danger btn-sm';
+  rejectBtn.textContent = 'Reject';
+  rejectBtn.addEventListener('click', () => handleReject(msg.id));
+  actionBtns.appendChild(confirmBtn);
+  actionBtns.appendChild(rejectBtn);
+  paBlock.appendChild(actionBtns);
+  bubble.appendChild(paBlock);
+}
+
+function appendFlagArea(bubble, msg) {
+  const flagArea = document.createElement('div');
+  flagArea.className = 'flag-area';
+  const flagBtn = document.createElement('button');
+  flagBtn.className = 'btn btn-outline btn-sm';
+  flagBtn.textContent = 'Flag';
+  flagBtn.addEventListener('click', () => handleFlag(msg.id, flagArea));
+  flagArea.appendChild(flagBtn);
+  bubble.appendChild(flagArea);
+}
+
+// ======================= FLAG =======================
+async function handleFlag(messageId, flagArea) {
+  const btn = flagArea.querySelector('.btn');
+  btn.disabled = true;
+  btn.textContent = '...';
+  const result = await apiRequest('PATCH', `/chatbot/messages/${messageId}/flag`, { authenticated: true });
+  btn.disabled = false;
+  if (result.ok) {
+    btn.style.display = 'none';
+    const badge = document.createElement('span');
+    badge.className = 'flagged-badge';
+    badge.textContent = '\u2713 Flagged';
+    flagArea.appendChild(badge);
+  } else {
+    btn.textContent = 'Flag';
+  }
+}
+
+// ======================= CONFIRM / REJECT =======================
+async function handleConfirm(messageId) { await handleConfirmReject(messageId, 'confirm'); }
+async function handleReject(messageId) { await handleConfirmReject(messageId, 'reject'); }
+
+async function handleConfirmReject(messageId, action) {
+  const result = await apiRequest('POST', `/chatbot/messages/${messageId}/${action}-action`, { authenticated: true, sendEmptyBody: true });
+  const line = document.createElement('div');
+  line.style.cssText = 'align-self:flex-start; font-size:0.73rem; margin-top:-0.35rem; background:#0a0a1a; border-radius:4px; padding:0.3rem 0.55rem; max-width:90%;';
+  if (result.ok) {
+    const dto = result.data;
+    const statusClass = dto.status === 'confirmed' ? 'confirmed' : 'rejected';
+    line.className = `action-result ${statusClass}`;
+    let html = `<strong>${action === 'confirm' ? 'Confirmed' : 'Rejected'}</strong> \u2014 ${escapeHtml(dto.toolName)} (${escapeHtml(dto.actionId)})`;
+    if (dto.result !== undefined) {
+      html += `<div class="ar-json">${syntaxHighlight(dto.result)}</div>`;
+    }
+    line.innerHTML = html;
+  } else {
+    line.innerHTML = `<span class="error">${action} failed (${result.status}):</span> ${syntaxHighlight(result.data)}`;
+  }
+  chatLog.appendChild(line);
+  chatLog.scrollTop = chatLog.scrollHeight;
+}
+
+// ======================= STREAMING SEND =======================
+function sendStreamingMessage(content) {
+  if (!socket || !socket.connected || !currentConversationId) return;
+  // User bubble
+  const userBubble = document.createElement('div');
+  userBubble.className = 'chat-bubble user';
+  const userTag = document.createElement('div');
+  userTag.className = 'role-tag';
+  userTag.textContent = 'user';
+  userBubble.appendChild(userTag);
+  const userContent = document.createElement('div');
+  userContent.className = 'content';
+  userContent.textContent = content;
+  userBubble.appendChild(userContent);
+  const userTs = document.createElement('div');
+  userTs.className = 'timestamp';
+  userTs.textContent = new Date().toLocaleTimeString();
+  userBubble.appendChild(userTs);
+  chatLog.appendChild(userBubble);
+
+  // Streaming assistant bubble
+  streamBubbleEl = document.createElement('div');
+  streamBubbleEl.className = 'chat-bubble assistant';
+  const tag = document.createElement('div');
+  tag.className = 'role-tag';
+  tag.textContent = 'assistant (streaming)';
+  streamBubbleEl.appendChild(tag);
+  const contentDiv = document.createElement('div');
+  contentDiv.className = 'content';
+  contentDiv.innerHTML = '<span class="streaming-cursor"></span>';
+  streamBubbleEl.appendChild(contentDiv);
+  chatLog.appendChild(streamBubbleEl);
+  chatLog.scrollTop = chatLog.scrollHeight;
+
+  streamContent = '';
+  sendBtn.disabled = true;
+  sendBtn.textContent = 'Streaming...';
+  socket.emit('sendMessage', { conversationId: currentConversationId, content });
+}
+
+// ======================= LOGIN =======================
+loginBtn.addEventListener('click', async () => {
+  const email = emailInput.value.trim();
+  const password = passwordInput.value;
+  if (!email || !password) {
+    loginResponse.innerHTML = '<span class="error">Please enter email and password.</span>';
+    return;
+  }
+  loginBtn.disabled = true;
+  loginBtn.textContent = 'Logging in...';
+  loginResponse.innerHTML = 'Sending request...';
+  const result = await apiRequest('POST', '/auth/login', { authenticated: false, json: { email, password } });
+  loginBtn.disabled = false;
+  loginBtn.textContent = 'Login';
+  if (result.ok) {
+    accessToken = result.data.accessToken;
+    currentEmail = email;
+    loginResponse.innerHTML = `<span class="ok">&#10003; ${result.status}</span>\n${syntaxHighlight(result.data)}\n\n<span class="ok">Token stored in memory.</span>`;
+    if (activeMode === 'streaming') connectSocket();
+    await fetchConversations();
+  } else {
+    accessToken = null;
+    currentEmail = null;
+    loginResponse.innerHTML = `<span class="error">&#10007; ${result.status}</span>\n${syntaxHighlight(result.data)}`;
+  }
+  updateStatusBar();
+});
+
+// ======================= SEND MESSAGE =======================
+sendBtn.addEventListener('click', async () => {
+  const content = messageInput.value.trim();
+  if (!content) return;
+  if (content.length < 1 || content.length > 2000) return;
+
+  if (activeMode === 'streaming') {
+    messageInput.value = '';
+    sendStreamingMessage(content);
+    return;
+  }
+
+  // REST mode
+  sendBtn.disabled = true;
+  sendBtn.textContent = 'Sending...';
+  const result = await apiRequest('POST', `/chatbot/conversations/${currentConversationId}/messages`, { authenticated: true, json: { content } });
+  sendBtn.disabled = false;
+  sendBtn.textContent = 'Send (REST)';
+  if (result.ok) {
+    messageInput.value = '';
+    renderMessages(result.data);
+  } else if (result.code !== 'AUTH_EXPIRED') {
+    const line = document.createElement('div');
+    line.style.cssText = 'align-self:flex-start; font-size:0.73rem; background:#0a0a1a; border-radius:4px; padding:0.3rem 0.55rem; max-width:90%;';
+    line.innerHTML = `<span class="error">Send failed (${result.status}):</span> ${syntaxHighlight(result.data)}`;
+    chatLog.appendChild(line);
+    chatLog.scrollTop = chatLog.scrollHeight;
+  }
+});
+
+messageInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !sendBtn.disabled) {
+    e.preventDefault();
+    sendBtn.click();
+  }
+});
+
+// ======================= DEBUG PANEL =======================
+debugToggleBtn.addEventListener('click', () => {
+  debugEnabled = !debugEnabled;
+  debugToggleBtn.textContent = debugEnabled ? 'Debug: On' : 'Debug: Off';
+  if (debugEnabled) renderDebug();
+});
+
+// Debug panel uses native <details>/<summary> — no custom click handler needed
+
+function renderDebug() {
+  if (!debugEnabled || REQUEST_LOG.length === 0) {
+    debugContent.innerHTML = '<div class="empty">No requests recorded yet.</div>';
+    debugBadge.textContent = '(no requests)';
+    return;
+  }
+  const entry = REQUEST_LOG[REQUEST_LOG.length - 1];
+  const req = entry.req;
+  const res = entry.res;
+  // Sanitize headers
+  const safeHeaders = {};
+  if (req.headers) {
+    for (const [k, v] of Object.entries(req.headers)) {
+      if (k.toLowerCase() === 'authorization') {
+        const parts = String(v).split(' ');
+        safeHeaders[k] = parts[0] + ' <redacted>';
+      } else {
+        safeHeaders[k] = v;
+      }
+    }
+  }
+  let html = '';
+  html += `<div class="dc-section"><div class="dc-label req">REQUEST: ${req.method} ${req.url}</div>`;
+  html += `<pre>Headers: ${escapeHtml(JSON.stringify(safeHeaders, null, 2))}</pre>`;
+  if (req.body) {
+    html += `<pre>Body: ${escapeHtml(req.body)}</pre>`;
+  }
+  html += `</div>`;
+  html += `<div class="dc-section"><div class="dc-label res">RESPONSE: ${res.status}</div>`;
+  html += `<pre>Headers: ${escapeHtml(JSON.stringify(res.headers, null, 2))}</pre>`;
+  html += `<pre>Body: ${escapeHtml(typeof res.body === 'string' ? res.body : JSON.stringify(res.body, null, 2))}</pre>`;
+  html += `</div>`;
+  debugContent.innerHTML = html;
+  debugBadge.textContent = `${REQUEST_LOG.length} request(s)`;
+  debugPanel.open = true;
+}
+
+// ======================= HELPERS =======================
+function syntaxHighlight(obj) {
+  let json = JSON.stringify(obj, null, 2);
+  if (!json) return '';
+  return json
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"([^"]+)":/g, '<span class="key">"$1"</span>:')
+    .replace(/"([^"]*)"([,\s]*)/g, (m, s1, s2) => '<span class="string">"' + s1 + '"</span>' + s2)
+    .replace(/\b(\d+)\b/g, '<span class="number">$1</span>');
+}
+
+function escapeHtml(s) {
+  if (s === null || s === undefined) return '';
+  const d = document.createElement('div');
+  d.textContent = String(s);
+  return d.innerHTML;
+}
+
+// ======================= INIT =======================
+updateStatusBar();
+</script>
+</body>
+</html>

@@ -1,0 +1,731 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+  binaryTargets   = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [citext, vector(map: "vector")]
+}
+
+model User {
+  id                       String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email                    String                    @unique @db.Citext
+  passwordHash             String?                   @map("password_hash")
+  googleId                 String?                   @unique @map("google_id")
+  status                   UserStatus                @default(active)
+  createdAt                DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt                DateTime?                 @map("deleted_at") @db.Timestamptz(6)
+  auditLogs                AuditLog[]
+  beautyRoutines           BeautyRoutine[]
+  calendarDailyNotes       CalendarDailyNote[]
+  calendarEvents           CalendarEvent[]
+  chatConversations        ChatConversation[]
+  deviceTokens             DeviceToken[]
+  exerciseLogs             ExerciseLog[]
+  insights                 Insight[]
+  journalEntries           JournalEntry[]
+  journalLockSessions      JournalLockSession[]
+  journalLock              JournalLock?
+  mealLogs                 MealLog[]
+  moodLogs                 MoodLog[]
+  notificationDeliveryLogs NotificationDeliveryLog[]
+  notificationPreferences  NotificationPreference[]
+  passwordResetTokens      PasswordResetToken[]
+  periodLogs               PeriodLog[]
+  productPurchases         ProductPurchase[]
+  pushSubscriptions        PushSubscription[]
+  refreshTokens            RefreshToken[]
+  routineCompletions       RoutineCompletion[]
+  routineSteps             RoutineStep[]
+  scheduledNotifications   ScheduledNotification[]
+  sleepLogs                SleepLog[]
+  stepLogs                 StepLog[]
+  symptomLogs              SymptomLog[]
+  profile                  UserProfile?
+  roles                    UserRole[]
+  streaks                  UserStreak[]
+  waterLogs                WaterLog[]
+  weightLogs               WeightLog[]
+
+  @@map("users")
+}
+
+model UserProfile {
+  userId           String     @id @map("user_id") @db.Uuid
+  displayName      String?    @map("display_name")
+  dateOfBirth      DateTime?  @map("date_of_birth") @db.Date
+  avgCycleLength   Int        @default(28) @map("avg_cycle_length")
+  avgPeriodLength  Int        @default(5) @map("avg_period_length")
+  heightCm         Decimal?   @map("height_cm") @db.Decimal(5, 2)
+  weightKg         Decimal?   @map("weight_kg") @db.Decimal(5, 2)
+  timezone         String     @default("UTC")
+  unitSystem       UnitSystem @default(metric) @map("unit_system")
+  locale           String     @default("en-US")
+  createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  waterGoalMl      Int?       @map("water_goal_ml")
+  dailyCalorieGoal Int?       @map("daily_calorie_goal")
+  user             User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_profiles")
+}
+
+model RefreshToken {
+  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId        String        @map("user_id") @db.Uuid
+  tokenHash     String        @unique @map("token_hash")
+  deviceInfo    Json?         @map("device_info")
+  familyId      String        @map("family_id") @db.Uuid
+  rotatedFromId String?       @unique @map("rotated_from_id") @db.Uuid
+  expiresAt     DateTime      @map("expires_at") @db.Timestamptz(6)
+  revokedAt     DateTime?     @map("revoked_at") @db.Timestamptz(6)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  rotatedFrom   RefreshToken? @relation("TokenRotation", fields: [rotatedFromId], references: [id])
+  rotatedTo     RefreshToken? @relation("TokenRotation")
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
+model AuditLog {
+  id        String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String      @map("user_id") @db.Uuid
+  action    AuditAction
+  ipAddress String?     @map("ip_address")
+  userAgent String?     @map("user_agent")
+  metadata  Json?
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("audit_logs")
+}
+
+model Role {
+  id        Int        @id @default(autoincrement())
+  name      String     @unique
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  users     UserRole[]
+
+  @@map("roles")
+}
+
+model UserRole {
+  userId     String   @map("user_id") @db.Uuid
+  roleId     Int      @map("role_id")
+  assignedAt DateTime @default(now()) @map("assigned_at") @db.Timestamptz(6)
+  role       Role     @relation(fields: [roleId], references: [id])
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@map("user_roles")
+}
+
+model PeriodLog {
+  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clientGeneratedId String        @map("client_generated_id") @db.Uuid
+  userId            String        @map("user_id") @db.Uuid
+  occurredAt        DateTime      @map("occurred_at") @db.Timestamptz(6)
+  endDate           DateTime?     @map("end_date") @db.Timestamptz(6)
+  flowIntensity     FlowIntensity @map("flow_intensity")
+  source            LogSource     @default(manual)
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt         DateTime?     @map("deleted_at") @db.Timestamptz(6)
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clientGeneratedId])
+  @@index([userId, occurredAt])
+  @@index([userId, updatedAt])
+  @@map("period_logs")
+}
+
+model SymptomLog {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clientGeneratedId String    @map("client_generated_id") @db.Uuid
+  userId            String    @map("user_id") @db.Uuid
+  occurredAt        DateTime  @map("occurred_at") @db.Timestamptz(6)
+  tags              String[]  @default([])
+  source            LogSource @default(manual)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt         DateTime? @map("deleted_at") @db.Timestamptz(6)
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clientGeneratedId])
+  @@index([userId, occurredAt])
+  @@map("symptom_logs")
+}
+
+model WaterLog {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clientGeneratedId String    @map("client_generated_id") @db.Uuid
+  userId            String    @map("user_id") @db.Uuid
+  occurredAt        DateTime  @map("occurred_at") @db.Timestamptz(6)
+  amountMl          Int       @map("amount_ml")
+  source            LogSource @default(manual)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt         DateTime? @map("deleted_at") @db.Timestamptz(6)
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clientGeneratedId])
+  @@index([userId, occurredAt])
+  @@index([userId, updatedAt])
+  @@map("water_logs")
+}
+
+model MoodLog {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clientGeneratedId String    @map("client_generated_id") @db.Uuid
+  userId            String    @map("user_id") @db.Uuid
+  occurredAt        DateTime  @map("occurred_at") @db.Timestamptz(6)
+  score             Int
+  tags              String[]  @default([])
+  source            LogSource @default(manual)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt         DateTime? @map("deleted_at") @db.Timestamptz(6)
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clientGeneratedId])
+  @@index([userId, occurredAt])
+  @@index([userId, updatedAt])
+  @@map("mood_logs")
+}
+
+model SleepLog {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clientGeneratedId String    @map("client_generated_id") @db.Uuid
+  userId            String    @map("user_id") @db.Uuid
+  occurredAt        DateTime  @map("occurred_at") @db.Timestamptz(6)
+  bedtime           DateTime  @db.Timestamptz(6)
+  wakeTime          DateTime  @map("wake_time") @db.Timestamptz(6)
+  quality           Int
+  durationMinutes   Int?      @map("duration_minutes")
+  source            LogSource @default(manual)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt         DateTime? @map("deleted_at") @db.Timestamptz(6)
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clientGeneratedId])
+  @@index([userId, occurredAt])
+  @@map("sleep_logs")
+}
+
+model MealLog {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clientGeneratedId String    @map("client_generated_id") @db.Uuid
+  userId            String    @map("user_id") @db.Uuid
+  occurredAt        DateTime  @map("occurred_at") @db.Timestamptz(6)
+  mealName          String    @map("meal_name")
+  calories          Int
+  proteinG          Decimal?  @map("protein_g") @db.Decimal(6, 2)
+  carbsG            Decimal?  @map("carbs_g") @db.Decimal(6, 2)
+  fatG              Decimal?  @map("fat_g") @db.Decimal(6, 2)
+  mealType          MealType  @map("meal_type")
+  source            LogSource @default(manual)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt         DateTime? @map("deleted_at") @db.Timestamptz(6)
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clientGeneratedId])
+  @@index([userId, occurredAt])
+  @@map("meal_logs")
+}
+
+model WeightLog {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clientGeneratedId String    @map("client_generated_id") @db.Uuid
+  userId            String    @map("user_id") @db.Uuid
+  occurredAt        DateTime  @map("occurred_at") @db.Timestamptz(6)
+  weightKg          Decimal   @map("weight_kg") @db.Decimal(5, 2)
+  source            LogSource @default(manual)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt         DateTime? @map("deleted_at") @db.Timestamptz(6)
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clientGeneratedId])
+  @@index([userId, occurredAt])
+  @@map("weight_logs")
+}
+
+model ExerciseLog {
+  id                String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clientGeneratedId String            @map("client_generated_id") @db.Uuid
+  userId            String            @map("user_id") @db.Uuid
+  occurredAt        DateTime          @map("occurred_at") @db.Timestamptz(6)
+  type              String
+  durationMinutes   Int               @map("duration_minutes")
+  intensity         ExerciseIntensity
+  caloriesBurned    Int?              @map("calories_burned")
+  source            LogSource         @default(manual)
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt         DateTime?         @map("deleted_at") @db.Timestamptz(6)
+  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clientGeneratedId])
+  @@index([userId, occurredAt])
+  @@map("exercise_logs")
+}
+
+model StepLog {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clientGeneratedId String    @map("client_generated_id") @db.Uuid
+  userId            String    @map("user_id") @db.Uuid
+  occurredAt        DateTime  @map("occurred_at") @db.Timestamptz(6)
+  steps             Int
+  source            LogSource @default(manual)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt         DateTime? @map("deleted_at") @db.Timestamptz(6)
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clientGeneratedId])
+  @@index([userId, occurredAt])
+  @@map("step_logs")
+}
+
+model Insight {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  type           String
+  statement      String
+  evidenceWindow String   @map("evidence_window")
+  disclaimer     String
+  computedAt     DateTime @default(now()) @map("computed_at") @db.Timestamptz(6)
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, type])
+  @@index([userId, computedAt])
+  @@map("insights")
+}
+
+model JournalEntry {
+  id                String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clientGeneratedId String           @map("client_generated_id") @db.Uuid
+  userId            String           @map("user_id") @db.Uuid
+  occurredAt        DateTime         @map("occurred_at") @db.Timestamptz(6)
+  entryType         JournalEntryType @map("entry_type")
+  content           String?
+  gratitudeItems    Json?            @map("gratitude_items")
+  moodTag           String?          @map("mood_tag")
+  photoKey          String?          @map("photo_key")
+  source            LogSource        @default(manual)
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt         DateTime?        @map("deleted_at") @db.Timestamptz(6)
+  user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clientGeneratedId])
+  @@index([userId, occurredAt])
+  @@map("journal_entries")
+}
+
+model JournalLock {
+  userId         String    @id @map("user_id") @db.Uuid
+  pinHash        String    @map("pin_hash")
+  failedAttempts Int       @default(0) @map("failed_attempts")
+  lockedUntil    DateTime? @map("locked_until") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("journal_locks")
+}
+
+model JournalLockSession {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  tokenHash String   @unique @map("token_hash")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("journal_lock_sessions")
+}
+
+model BeautyRoutine {
+  id                String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clientGeneratedId String              @map("client_generated_id") @db.Uuid
+  userId            String              @map("user_id") @db.Uuid
+  name              String
+  category          RoutineCategory
+  isActive          Boolean             @default(true) @map("is_active")
+  source            LogSource           @default(manual)
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt         DateTime?           @map("deleted_at") @db.Timestamptz(6)
+  user              User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  completions       RoutineCompletion[]
+  steps             RoutineStep[]
+
+  @@unique([userId, clientGeneratedId])
+  @@index([userId])
+  @@map("beauty_routines")
+}
+
+model RoutineStep {
+  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clientGeneratedId String        @map("client_generated_id") @db.Uuid
+  userId            String        @map("user_id") @db.Uuid
+  routineId         String        @map("routine_id") @db.Uuid
+  stepOrder         Int           @map("step_order")
+  title             String
+  instructions      String?
+  source            LogSource     @default(manual)
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt         DateTime?     @map("deleted_at") @db.Timestamptz(6)
+  routine           BeautyRoutine @relation(fields: [routineId], references: [id], onDelete: Cascade)
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clientGeneratedId])
+  @@unique([routineId, stepOrder])
+  @@index([userId])
+  @@map("routine_steps")
+}
+
+model RoutineCompletion {
+  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clientGeneratedId String        @map("client_generated_id") @db.Uuid
+  userId            String        @map("user_id") @db.Uuid
+  routineId         String        @map("routine_id") @db.Uuid
+  occurredAt        DateTime      @map("occurred_at") @db.Timestamptz(6)
+  source            LogSource     @default(manual)
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt         DateTime?     @map("deleted_at") @db.Timestamptz(6)
+  routine           BeautyRoutine @relation(fields: [routineId], references: [id], onDelete: Cascade)
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clientGeneratedId])
+  @@index([userId, occurredAt])
+  @@map("routine_completions")
+}
+
+model ProductPurchase {
+  id                    String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clientGeneratedId     String    @map("client_generated_id") @db.Uuid
+  userId                String    @map("user_id") @db.Uuid
+  productName           String    @map("product_name")
+  occurredAt            DateTime  @map("occurred_at") @db.Timestamptz(6)
+  estimatedDurationDays Int       @map("estimated_duration_days")
+  source                LogSource @default(manual)
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt             DateTime? @map("deleted_at") @db.Timestamptz(6)
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clientGeneratedId])
+  @@index([userId, occurredAt])
+  @@map("product_purchases")
+}
+
+model CalendarEvent {
+  id                     String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clientGeneratedId      String    @map("client_generated_id") @db.Uuid
+  userId                 String    @map("user_id") @db.Uuid
+  title                  String
+  description            String?
+  startAt                DateTime  @map("start_at") @db.Timestamptz(6)
+  endAt                  DateTime? @map("end_at") @db.Timestamptz(6)
+  allDay                 Boolean   @default(false) @map("all_day")
+  recurrenceRule         String?   @map("recurrence_rule")
+  reminderOffsetsMinutes Int[]     @default([]) @map("reminder_offsets_minutes")
+  source                 LogSource @default(manual)
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt              DateTime? @map("deleted_at") @db.Timestamptz(6)
+  user                   User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clientGeneratedId])
+  @@index([userId, startAt])
+  @@map("calendar_events")
+}
+
+model CalendarDailyNote {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  localDate DateTime @map("local_date") @db.Date
+  note      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, localDate])
+  @@index([userId, localDate])
+  @@map("calendar_daily_notes")
+}
+
+model NotificationPreference {
+  id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId           String           @map("user_id") @db.Uuid
+  category         String
+  enabled          Boolean          @default(true)
+  frequencyMinutes Int?             @map("frequency_minutes")
+  quietHoursStart  String           @default("22:00") @map("quiet_hours_start")
+  quietHoursEnd    String           @default("07:00") @map("quiet_hours_end")
+  quietHoursPolicy QuietHoursPolicy @default(suppress) @map("quiet_hours_policy")
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, category])
+  @@map("notification_preferences")
+}
+
+model ScheduledNotification {
+  id                 String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId             String                      @map("user_id") @db.Uuid
+  category           String
+  scheduledLocalTime String?                     @map("scheduled_local_time")
+  timezoneAtSchedule String                      @map("timezone_at_schedule")
+  nextFireAt         DateTime                    @map("next_fire_at") @db.Timestamptz(6)
+  recurrence         String?
+  payload            Json?
+  status             ScheduledNotificationStatus @default(pending)
+  createdAt          DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  referenceId        String                      @default("") @map("reference_id")
+  deliveryLogs       NotificationDeliveryLog[]
+  user               User                        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, category, referenceId])
+  @@index([userId])
+  @@index([nextFireAt])
+  @@index([userId, category])
+  @@map("scheduled_notifications")
+}
+
+model NotificationDeliveryLog {
+  id                      String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId                  String                     @map("user_id") @db.Uuid
+  scheduledNotificationId String?                    @map("scheduled_notification_id") @db.Uuid
+  category                String
+  channel                 NotificationChannel?
+  deliveredAt             DateTime?                  @map("delivered_at") @db.Timestamptz(6)
+  openedAt                DateTime?                  @map("opened_at") @db.Timestamptz(6)
+  status                  NotificationDeliveryStatus
+  errorMessage            String?                    @map("error_message")
+  createdAt               DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  scheduledNotification   ScheduledNotification?     @relation(fields: [scheduledNotificationId], references: [id])
+  user                    User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([scheduledNotificationId])
+  @@map("notification_delivery_log")
+}
+
+model DeviceToken {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  fcmToken   String   @unique @map("fcm_token")
+  lastSeenAt DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("device_tokens")
+}
+
+model PushSubscription {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  endpoint   String   @unique
+  p256dh     String
+  auth       String
+  lastSeenAt DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_subscriptions")
+}
+
+model DailyTip {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug      String   @unique
+  content   String
+  category  String?
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([isActive, category])
+  @@map("daily_tips")
+}
+
+model UserStreak {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId            String    @map("user_id") @db.Uuid
+  module            String
+  currentStreak     Int       @default(0) @map("current_streak")
+  longestStreak     Int       @default(0) @map("longest_streak")
+  lastLoggedDate    DateTime? @map("last_logged_date") @db.Date
+  gamificationStage String    @default("seed") @map("gamification_stage")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, module])
+  @@map("user_streaks")
+}
+
+model ChatConversation {
+  id        String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String        @map("user_id") @db.Uuid
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt DateTime?     @map("deleted_at") @db.Timestamptz(6)
+  messages  ChatMessage[]
+
+  @@index([userId])
+  @@map("chat_conversations")
+}
+
+model ChatMessage {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  conversationId String           @map("conversation_id") @db.Uuid
+  conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           ChatMessageRole
+  content        String
+  flagged        Boolean          @default(false)
+  metadata       Json?
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([conversationId])
+  @@map("chat_messages")
+}
+
+model ChatContextEmbedding {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  content   String
+  embedding Unsupported("vector(1536)")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("chat_context_embeddings")
+}
+
+enum UserStatus {
+  active
+  pending_deletion
+  deleted
+  suspended
+}
+
+enum UnitSystem {
+  metric
+  imperial
+}
+
+enum AuditAction {
+  signup
+  login
+  login_failed
+  logout
+  logout_all
+  password_change
+  password_reset_requested
+  password_reset_completed
+  google_account_linked
+  account_deletion_requested
+  data_export_requested
+  chatbot_conversation_deleted
+  chatbot_action_confirmed
+  chatbot_action_rejected
+}
+
+enum ChatMessageRole {
+  user
+  assistant
+  system
+}
+
+enum LogSource {
+  manual
+  sync
+  wearable
+}
+
+enum FlowIntensity {
+  light
+  medium
+  heavy
+  spotting
+}
+
+enum MealType {
+  breakfast
+  lunch
+  dinner
+  snack
+}
+
+enum ExerciseIntensity {
+  low
+  medium
+  high
+}
+
+enum JournalEntryType {
+  freeform
+  gratitude
+}
+
+enum RoutineCategory {
+  skincare
+  haircare
+}
+
+enum QuietHoursPolicy {
+  suppress
+  defer
+}
+
+enum ScheduledNotificationStatus {
+  pending
+  sent
+  cancelled
+  failed
+}
+
+enum NotificationChannel {
+  fcm
+  web_push
+  console
+}
+
+enum NotificationDeliveryStatus {
+  delivered
+  failed
+  suppressed_quiet_hours
+}

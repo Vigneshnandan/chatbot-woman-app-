@@ -1,0 +1,165 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+# Cancel superseded runs on the same branch/PR.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '20'
+  # Dummy, CI-only secrets — never real credentials. Long enough to satisfy
+  # env.validation.ts's minimum-length check at boot.
+  JWT_ACCESS_SECRET: ci-only-access-secret-not-a-real-secret-000000
+  JWT_REFRESH_SECRET: ci-only-refresh-secret-not-a-real-secret-00000
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+
+  typecheck:
+    name: Typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+
+  unit-tests:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm test
+        env:
+          # env.validation.ts requires these to be present and well-formed
+          # even for unit tests that never touch a real database/Redis.
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+          REDIS_URL: redis://localhost:6379
+
+  e2e-tests:
+    name: E2E tests (Postgres + Redis)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: womanapp
+          POSTGRES_PASSWORD: womanapp
+          POSTGRES_DB: womanapp
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U womanapp -d womanapp"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://womanapp:womanapp@localhost:5432/womanapp?schema=public
+      REDIS_URL: redis://localhost:6379
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      # `migrate deploy` (not `migrate dev`) — never prompts, only applies
+      # already-committed migrations, safe to run non-interactively.
+      - run: npm run prisma:deploy
+      - run: npm run prisma:seed
+      - run: npm run test:e2e
+
+  vulnerability-scan:
+    name: Dependency vulnerability scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      # Scoped to production dependencies and gated at "high" — see
+      # docs/security.md for why: the moderate-severity findings that remain
+      # all require a major-version bump of firebase-admin/@google-cloud (or
+      # NestJS itself) and are tracked there as accepted, monitored risk
+      # rather than blocking every PR on a large, separately-tested upgrade.
+      - run: npm audit --omit=dev --audit-level=high
+
+  docker-build:
+    name: Docker build + image scan
+    runs-on: ubuntu-latest
+    needs: [lint, typecheck, unit-tests]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build production image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: production
+          push: false
+          load: true
+          tags: womanapp-backend:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      # Scans the actual built image's OS packages + application
+      # dependencies for known CVEs — complements npm audit above, which only
+      # sees the JS dependency tree, not the base OS layer.
+      - name: Trivy image scan
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          image-ref: womanapp-backend:${{ github.sha }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+
+  deploy:
+    name: Deploy (stub)
+    runs-on: ubuntu-latest
+    needs: [e2e-tests, vulnerability-scan, docker-build]
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy placeholder
+        run: |
+          echo "This is a stub — wire up your actual deploy target here."
+          echo "Recommended sequence (see docs/deployment.md):"
+          echo "  1. Run migrations ONCE against the production database:"
+          echo "       npm run prisma:deploy   (needs a real DATABASE_URL secret)"
+          echo "  2. Push the image built in the docker-build job to your registry."
+          echo "  3. Roll out the new image to your hosting platform"
+          echo "     (ECS/Cloud Run/Kubernetes/etc.) — only after step 1 completes,"
+          echo "     never from every replica's own container startup."
