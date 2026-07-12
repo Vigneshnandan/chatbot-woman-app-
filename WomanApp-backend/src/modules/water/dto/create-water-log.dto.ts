@@ -6,6 +6,7 @@ import {
   IsInt,
   IsOptional,
   IsUUID,
+  Max,
   Min,
 } from 'class-validator';
 
@@ -25,11 +26,12 @@ export class CreateWaterLogDto {
   @IsEnum(WaterPresetAmount)
   presetAmountMl?: WaterPresetAmount;
 
-  @ApiPropertyOptional({ example: 750, minimum: 1 })
+  @ApiPropertyOptional({ example: 750, minimum: 1, maximum: 5000 })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(5000)
   amountMl?: number;
 
   @ApiPropertyOptional({ example: '2026-07-06T08:15:00.000Z' })

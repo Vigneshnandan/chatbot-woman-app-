@@ -111,6 +111,7 @@ export const chatbotConfig = registerAs('chatbot', () => ({
   sentryDsn: getEnv().SENTRY_DSN,
   langSmithApiKey: getEnv().LANGSMITH_API_KEY,
   langSmithProject: getEnv().LANGSMITH_PROJECT,
+
 }));
 
 export const configFactories = [

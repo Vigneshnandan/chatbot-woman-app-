@@ -26,7 +26,9 @@ const LOG_WATER_SCHEMA: LlmTool = {
       properties: {
         amountMl: {
           type: 'number',
-          description: 'Water amount in ml. Extract numeric value from user message. 250ml→250, 1L→1000, a glass→250.',
+          description: 'Water amount in ml. Must be 1–5000. Extract numeric value from user message. 250ml→250, 1L→1000, a glass→250.',
+          minimum: 1,
+          maximum: 5000,
         },
         occurredAt: {
           type: 'string',

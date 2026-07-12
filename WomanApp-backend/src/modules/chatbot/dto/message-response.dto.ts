@@ -56,6 +56,9 @@ export class ChatConversationResponseDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
 
+  @ApiProperty({ nullable: true })
+  title?: string | null;
+
   @ApiProperty()
   createdAt!: string;
 

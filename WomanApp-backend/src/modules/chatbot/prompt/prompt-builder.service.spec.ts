@@ -23,6 +23,14 @@ describe('PromptBuilderService', () => {
       expect(prompt).toContain(MEDICAL_DISCLAIMER);
     });
 
+    it('instructs the model to include disclaimer ONLY when giving actual health guidance, not for routine actions or greetings', () => {
+      const prompt = service.buildSystemPrompt();
+      expect(prompt).toMatch(/ONLY when you have just given actual health or medical guidance/i);
+      expect(prompt).toMatch(/Do NOT include it for.*routine app actions/i);
+      expect(prompt).toMatch(/Log 250ml.*no disclaimer/i);
+      expect(prompt).toMatch(/What does spotting mean.*disclaimer/i);
+    });
+
     it('instructs the model not to provide diagnosis', () => {
       const prompt = service.buildSystemPrompt();
       expect(prompt).toMatch(/NEVER provide a medical diagnosis/i);
@@ -52,6 +60,21 @@ describe('PromptBuilderService', () => {
       const prompt = service.buildSystemPrompt();
       expect(prompt).toMatch(/app how-to questions/i);
       expect(prompt).toMatch(/general.*wellness FAQs/i);
+    });
+
+    it('includes tone and style instructions (concise, warm, plain language, lists for how-to)', () => {
+      const prompt = service.buildSystemPrompt();
+      expect(prompt).toMatch(/Be concise.*2–4 sentences/i);
+      expect(prompt).toMatch(/warm but not saccharine/i);
+      expect(prompt).toMatch(/plain language over clinical jargon/i);
+      expect(prompt).toMatch(/short numbered list or bullet steps/i);
+    });
+
+    it('includes few-shot tone examples covering how-to, wellness info, and log confirmation', () => {
+      const prompt = service.buildSystemPrompt();
+      expect(prompt).toMatch(/How do I set a water reminder/i);
+      expect(prompt).toMatch(/bloating before your period/i);
+      expect(prompt).toMatch(/I can log 500ml for you/i);
     });
 
     it('produces the same output on repeated calls (deterministic)', () => {

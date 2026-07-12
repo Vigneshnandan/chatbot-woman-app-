@@ -81,6 +81,12 @@ export class WaterService {
     });
 
     const amountMl = this.resolveAmount(dto);
+    if (amountMl <= 0 || amountMl > 5000) {
+      throw new BadRequestException({
+        code: 'INVALID_WATER_AMOUNT',
+        message: 'Water amount must be between 1ml and 5000ml per entry.',
+      });
+    }
     const occurredAt = dto.occurredAt
       ? DateTime.fromISO(dto.occurredAt, { zone: 'utc' })
       : DateTime.utc();

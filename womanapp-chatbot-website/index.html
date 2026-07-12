@@ -4,10 +4,37 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>womanapp-chatbot-website</title>
+    <title>WomanApp Assistant</title>
+    <style>
+      .wa-splash {
+        display: flex; align-items: center; justify-content: center;
+        height: 100vh; margin: 0;
+        background: #fef2f4;
+        font-family: system-ui, -apple-system, sans-serif;
+      }
+      .wa-splash-inner { text-align: center; }
+      .wa-splash-dot {
+        width: 12px; height: 12px;
+        background: #ef476f; border-radius: 50%;
+        margin: 0 auto;
+        animation: wa-pulse 1.2s ease-in-out infinite;
+      }
+      @keyframes wa-pulse {
+        0%, 100% { transform: scale(1); opacity: 0.6; }
+        50% { transform: scale(1.3); opacity: 1; }
+      }
+      .wa-splash-text { margin-top: 16px; font-size: 14px; color: #6b7280; }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="wa-splash">
+        <div class="wa-splash-inner">
+          <div class="wa-splash-dot"></div>
+          <div class="wa-splash-text">WomanApp Assistant</div>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

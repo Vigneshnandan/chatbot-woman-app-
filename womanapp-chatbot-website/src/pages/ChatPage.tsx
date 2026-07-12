@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { motion, AnimatePresence } from 'framer-motion'
+import { toast } from 'sonner'
 import { apiClient } from '../lib/api-client'
 import { useAuth } from '../lib/auth-context'
 import { useChatSocket } from '../hooks/useChatSocket'
@@ -7,13 +9,36 @@ import { MessageBubble } from '../components/chat/MessageBubble'
 import { MessageInput } from '../components/chat/MessageInput'
 import { MedicalDisclaimerModal } from '../components/MedicalDisclaimerModal'
 import { AITransparencyNotice } from '../components/AITransparencyNotice'
-import { Spinner, Avatar } from '../components/ui'
-import { Toast } from '../components/Toast'
+import { CommandPalette } from '../components/CommandPalette'
+import { useReducedMotion } from '../hooks/useReducedMotion'
+import { Avatar, Spinner } from '../components/ui'
+import { X, Menu, Download, MessageSquare, Send, ChevronDown } from 'lucide-react'
+import Markdown from 'react-markdown'
 import type {
   Conversation,
   ConfirmActionResponse,
   Message,
 } from '../types/chat'
+
+const CLUSTER_GAP_MS = 120_000
+
+const mdComponents = {
+  ul: (props: React.ComponentPropsWithoutRef<'ul'>) => (
+    <ul className="list-disc space-y-1 pl-5" {...props} />
+  ),
+  ol: (props: React.ComponentPropsWithoutRef<'ol'>) => (
+    <ol className="list-decimal space-y-1 pl-5" {...props} />
+  ),
+  li: (props: React.ComponentPropsWithoutRef<'li'>) => (
+    <li className="text-sm leading-relaxed" {...props} />
+  ),
+  p: (props: React.ComponentPropsWithoutRef<'p'>) => (
+    <p className="text-sm leading-relaxed [&:not(:first-child)]:mt-2" {...props} />
+  ),
+  strong: (props: React.ComponentPropsWithoutRef<'strong'>) => (
+    <strong className="font-semibold" {...props} />
+  ),
+}
 
 const MD_KEY = 'wc_medical_disclaimer_seen'
 const AI_KEY = 'wc_ai_transparency'
@@ -28,13 +53,38 @@ function getNoticesState() {
   }
 }
 
+function getClusterInfo(messages: Message[]) {
+  const firstInCluster = new Set<number>()
+  for (let i = 0; i < messages.length; i++) {
+    if (i === 0) {
+      firstInCluster.add(i)
+    } else {
+      const prev = messages[i - 1]
+      const curr = messages[i]
+      const diff = new Date(curr.createdAt).getTime() - new Date(prev.createdAt).getTime()
+      if (curr.role !== prev.role || diff > CLUSTER_GAP_MS) {
+        firstInCluster.add(i)
+      }
+    }
+  }
+  return firstInCluster
+}
+
+function msgVariants(reduce: boolean) {
+  if (reduce) {
+    return { hidden: { opacity: 1, y: 0 }, visible: { opacity: 1, y: 0 } }
+  }
+  return { hidden: { opacity: 0, y: 10 }, visible: { opacity: 1, y: 0 } }
+}
+
 function SkeletonMessage() {
   return (
     <div className="flex gap-3 animate-pulse">
-      <div className="h-8 w-8 shrink-0 rounded-full bg-brand-100" />
-      <div className="flex-1 space-y-2">
-        <div className="h-4 w-3/4 rounded bg-brand-100" />
-        <div className="h-4 w-1/2 rounded bg-brand-100" />
+      <div className="h-8 w-8 shrink-0 rounded-full bg-brand-200" />
+      <div className="flex-1 space-y-2.5">
+        <div className="h-4 w-3/4 rounded-lg bg-brand-100" />
+        <div className="h-4 w-1/2 rounded-lg bg-brand-100" />
+        <div className="h-4 w-5/6 rounded-lg bg-brand-100" />
       </div>
     </div>
   )
@@ -57,7 +107,9 @@ export function ChatPage() {
   const [flaggedMessages, setFlaggedMessages] = useState<Set<string>>(
     () => new Set(),
   )
-  const [toast, setToast] = useState<string | null>(null)
+  const [failedMessages, setFailedMessages] = useState<Set<string>>(
+    () => new Set(),
+  )
 
   const [mode, setMode] = useState<'rest' | 'stream'>('stream')
   const [isStreaming, setIsStreaming] = useState(false)
@@ -72,6 +124,28 @@ export function ChatPage() {
   const [aiDeclined, setAiDeclined] = useState(false)
 
   const streamingContentRef = useRef('')
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const isNearBottomRef = useRef(true)
+  const [showScrollBtn, setShowScrollBtn] = useState(false)
+  const tempContentRef = useRef<Map<string, string>>(new Map())
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => sessionStorage.getItem('wc_sidebar_collapsed') === 'true',
+  )
+  const [connectionBanner, setConnectionBanner] = useState(false)
+  const reduceMotion = useReducedMotion()
+
+  const activeConversation =
+    conversations.find((c) => c.id === activeId) ?? null
+
+  // Dynamic document title
+  useEffect(() => {
+    if (activeConversation?.title) {
+      document.title = `${activeConversation.title} — WomanApp Assistant`
+    } else {
+      document.title = 'WomanApp Assistant'
+    }
+  }, [activeConversation?.title])
 
   // Initialize notice states on mount
   useEffect(() => {
@@ -137,13 +211,46 @@ export function ChatPage() {
     }
   }, [socketRef.current, refetchConversations])
 
-  const activeConversation =
-    conversations.find((c) => c.id === activeId) ?? null
+  // Connection state → banner visibility
+  useEffect(() => {
+    setConnectionBanner(connectionState === 'reconnecting' || connectionState === 'offline')
+  }, [connectionState])
+
+  // Scroll tracking
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const handleScroll = () => {
+      const threshold = 100
+      const near = el.scrollHeight - el.scrollTop - el.clientHeight < threshold
+      if (near !== isNearBottomRef.current) {
+        isNearBottomRef.current = near
+        setShowScrollBtn(!near)
+      }
+    }
+    el.addEventListener('scroll', handleScroll, { passive: true })
+    return () => el.removeEventListener('scroll', handleScroll)
+  }, [])
+
+  // Auto-scroll when user is near bottom
+  useEffect(() => {
+    if (isNearBottomRef.current && scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight
+    }
+  }, [activeConversation?.messages, streamingContent])
+
+  function scrollToBottom() {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTo({
+        top: scrollRef.current.scrollHeight,
+        behavior: 'smooth',
+      })
+    }
+  }
 
   const handleMedicalAck = useCallback(() => {
     sessionStorage.setItem(MD_KEY, 'true')
     setShowMedical(false)
-    // Show AI notice next
     const state = getNoticesState()
     if (!state.aiAccepted && !state.aiDeclined) {
       setShowAI(true)
@@ -180,6 +287,82 @@ export function ChatPage() {
     setError(null)
   }, [])
 
+  const handleToggleCollapsed = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev
+      sessionStorage.setItem('wc_sidebar_collapsed', String(next))
+      return next
+    })
+  }, [])
+
+  // Global keyboard shortcuts
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      const mod = e.metaKey || e.ctrlKey
+      if (mod && e.key === 'k') {
+        e.preventDefault()
+        setCommandPaletteOpen(true)
+        return
+      }
+      if (mod && e.key === 'n') {
+        e.preventDefault()
+        handleNew()
+        return
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [handleNew])
+
+  const handleRename = useCallback(
+    async (id: string, title: string) => {
+      setError(null)
+      try {
+        const updated = await apiClient<Conversation>(
+          `/chatbot/conversations/${id}`,
+          { method: 'PATCH', body: JSON.stringify({ title }) },
+        )
+        setConversations((prev) =>
+          prev.map((c) => (c.id === updated.id ? updated : c)),
+        )
+      } catch {
+        setError('Failed to rename conversation')
+      }
+    },
+    [],
+  )
+
+  const handleDownload = useCallback(
+    (conversation: Conversation) => {
+      const { format } = new Intl.DateTimeFormat('en-US', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      })
+      const lines: string[] = [
+        `# ${conversation.title || 'Conversation'}`,
+        '',
+        `_Started: ${format(new Date(conversation.createdAt))}_`,
+        `_Last updated: ${format(new Date(conversation.updatedAt))}_`,
+        '',
+        '---',
+        '',
+      ]
+      for (const msg of conversation.messages) {
+        const role = msg.role === 'user' ? 'User' : 'Assistant'
+        const time = format(new Date(msg.createdAt))
+        lines.push(`### ${role} — ${time}`, '', msg.content, '', '---', '')
+      }
+      const blob = new Blob([lines.join('\n')], { type: 'text/markdown' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${conversation.title || 'conversation'}.md`
+      a.click()
+      URL.revokeObjectURL(url)
+    },
+    [],
+  )
+
   const handleDelete = useCallback(
     async (id: string) => {
       setDeletingId(id)
@@ -199,6 +382,32 @@ export function ChatPage() {
       }
     },
     [activeId],
+  )
+
+  const doSend = useCallback(
+    async (content: string, conversationId: string) => {
+      setSending(true)
+      try {
+        const updated = await apiClient<Conversation>(
+          `/chatbot/conversations/${conversationId}/messages`,
+          { method: 'POST', body: JSON.stringify({ content }) },
+        )
+        setConversations((prev) =>
+          prev
+            .map((c) => (c.id === updated.id ? updated : c))
+            .sort(
+              (a, b) =>
+                new Date(b.updatedAt).getTime() -
+                new Date(a.updatedAt).getTime(),
+            ),
+        )
+      } catch {
+        throw new Error('Failed to send message')
+      } finally {
+        setSending(false)
+      }
+    },
+    [],
   )
 
   const handleSend = useCallback(
@@ -285,14 +494,105 @@ export function ChatPage() {
         return
       }
 
+      const tempId = `temp-${Date.now()}`
+      tempContentRef.current.set(tempId, content)
+
+      const optimisticMsg: Message = {
+        id: tempId,
+        role: 'user',
+        content,
+        flagged: false,
+        metadata: null,
+        proposedAction: null,
+        createdAt: new Date().toISOString(),
+      }
+
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === activeId
+            ? { ...c, messages: [...c.messages, optimisticMsg], updatedAt: new Date().toISOString() }
+            : c,
+        ),
+      )
+
+      try {
+        await doSend(content, activeId)
+      } catch {
+        setFailedMessages((prev) => new Set(prev).add(tempId))
+        toast.error('Message failed to send')
+      }
+    },
+    [activeId, mode, socketRef, doSend],
+  )
+
+  const handleRetry = useCallback(
+    async (tempId: string) => {
+      const content = tempContentRef.current.get(tempId)
+      if (!content) return
+
+      setFailedMessages((prev) => {
+        const next = new Set(prev)
+        next.delete(tempId)
+        return next
+      })
+
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === activeId
+            ? { ...c, messages: c.messages.filter((m) => m.id !== tempId) }
+            : c,
+        ),
+      )
+
+      setError(null)
+      setSocketError(null)
+
+      if (activeId) {
+        try {
+          await doSend(content, activeId)
+        } catch {
+          const newTempId = `temp-${Date.now()}`
+          tempContentRef.current.set(newTempId, content)
+          setFailedMessages((prev) => new Set(prev).add(newTempId))
+
+          const optimisticMsg: Message = {
+            id: newTempId,
+            role: 'user',
+            content,
+            flagged: false,
+            metadata: null,
+            proposedAction: null,
+            createdAt: new Date().toISOString(),
+          }
+          setConversations((prev) =>
+            prev.map((c) =>
+              c.id === activeId
+                ? { ...c, messages: [...c.messages, optimisticMsg] }
+                : c,
+            ),
+          )
+          toast.error('Message failed to send')
+        }
+      }
+    },
+    [activeId, doSend],
+  )
+
+  const handleConfirmReject = useCallback(
+    (messageId: string, res: ConfirmActionResponse) => {
+      setResolvedActions((prev) => ({ ...prev, [messageId]: res }))
+    },
+    [],
+  )
+
+  const handleRegenerate = useCallback(
+    async (conversationId: string) => {
+      setError(null)
       setSending(true)
       try {
         const updated = await apiClient<Conversation>(
-          `/chatbot/conversations/${activeId}/messages`,
-          {
-            method: 'POST',
-            body: JSON.stringify({ content }),
-          },
+          `/chatbot/conversations/${conversationId}/regenerate`,
+          { method: 'POST' },
         )
         setConversations((prev) =>
           prev
@@ -304,17 +604,10 @@ export function ChatPage() {
             ),
         )
       } catch {
-        setError('Failed to send message')
+        setError('Failed to regenerate response')
       } finally {
         setSending(false)
       }
-    },
-    [activeId, mode, socketRef],
-  )
-
-  const handleConfirmReject = useCallback(
-    (messageId: string, res: ConfirmActionResponse) => {
-      setResolvedActions((prev) => ({ ...prev, [messageId]: res }))
     },
     [],
   )
@@ -331,9 +624,9 @@ export function ChatPage() {
           next.add(messageId)
           return next
         })
-        setToast('Response reported')
+        toast('Response reported')
       } catch {
-        setError('Failed to flag message')
+        toast.error('Failed to report response')
       }
     },
     [flaggedMessages],
@@ -344,17 +637,7 @@ export function ChatPage() {
     return (
       <div className="flex h-screen items-center justify-center bg-surface-alt p-4">
         <div className="max-w-sm text-center">
-          <svg
-            className="mx-auto mb-4 h-12 w-12 text-brand-300"
-            viewBox="0 0 20 20"
-            fill="currentColor"
-          >
-            <path
-              fillRule="evenodd"
-              d="M4.293 4.293a1 1 0 0 1 1.414 0L10 8.586l4.293-4.293a1 1 0 1 1 1.414 1.414L11.414 10l4.293 4.293a1 1 0 0 1-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 0 1-1.414-1.414L8.586 10 4.293 5.707a1 1 0 0 1 0-1.414z"
-              clipRule="evenodd"
-            />
-          </svg>
+          <X className="mx-auto mb-4 h-12 w-12 text-brand-300" />
           <h2 className="mb-2 text-lg font-semibold text-text">
             Feature Declined
           </h2>
@@ -383,12 +666,30 @@ export function ChatPage() {
         onDecline={handleAIDecline}
       />
 
-      <Sidebar
+      <CommandPalette
+        open={commandPaletteOpen}
+        onOpenChange={setCommandPaletteOpen}
+        conversations={conversations}
+        onSelectConversation={(id) => {
+          handleSelect(id)
+          setCommandPaletteOpen(false)
+        }}
+        onNewConversation={() => {
+          handleNew()
+          setCommandPaletteOpen(false)
+        }}
+        onToggleSidebar={handleToggleCollapsed}
+      />
+
+       <Sidebar
         conversations={conversations}
         activeId={activeId}
+        collapsed={sidebarCollapsed}
         onSelect={handleSelect}
         onNew={handleNew}
         onDelete={handleDelete}
+        onRename={handleRename}
+        onToggleCollapsed={handleToggleCollapsed}
         deletingId={deletingId}
         mobileOpen={mobileOpen}
         onCloseMobile={() => setMobileOpen(false)}
@@ -399,36 +700,48 @@ export function ChatPage() {
         <header className="flex items-center gap-3 border-b border-border bg-surface px-4 py-3">
           <button
             onClick={() => setMobileOpen(true)}
-            className="rounded-lg p-1.5 text-text-muted hover:bg-surface-alt lg:hidden"
+            className="rounded-lg p-1.5 text-text-muted hover:bg-surface-alt lg:hidden focus-visible:ring-2 focus-visible:ring-brand-500"
             aria-label="Open sidebar"
           >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              className="h-6 w-6"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M4 6h16M4 12h16M4 18h16"
-              />
-            </svg>
+            <Menu className="h-6 w-6" />
           </button>
 
           <h1 className="text-lg font-semibold text-text">Chat</h1>
+
+          {activeConversation && activeConversation.messages.length > 0 && (
+            <button
+              onClick={() => handleDownload(activeConversation)}
+              className="ml-auto rounded-lg p-1.5 text-text-muted hover:bg-surface-alt focus-visible:ring-2 focus-visible:ring-brand-500"
+              aria-label="Download conversation"
+            >
+              <Download className="h-5 w-5" />
+            </button>
+          )}
         </header>
 
+        {/* Reconnection banner */}
+        {connectionBanner && (
+          <div role="alert" className="flex items-center justify-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs font-medium text-amber-800">
+            <span className="relative flex h-2 w-2">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-amber-500" />
+            </span>
+            Connection lost — reconnecting...
+          </div>
+        )}
+
+        <div className="border-b border-border bg-surface-alt/50 px-4 py-1 text-center text-xs text-text-muted">
+          AI-generated information, not medical advice
+        </div>
+
         {error && (
-          <div className="mx-4 mt-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">
+          <div role="alert" className="mx-4 mt-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">
             {error}
           </div>
         )}
 
         {loading ? (
-          <div className="flex flex-1 flex-col gap-4 p-4">
+          <div className="flex flex-1 flex-col gap-5 p-4">
             <SkeletonMessage />
             <SkeletonMessage />
             <SkeletonMessage />
@@ -440,21 +753,17 @@ export function ChatPage() {
             </p>
           </div>
         ) : (
-          <div className="flex flex-1 flex-col min-h-0">
-            <div className="flex-1 overflow-y-auto space-y-4 px-4 py-4">
+          <div className="flex flex-1 flex-col min-h-0 relative">
+            <div
+              ref={scrollRef}
+              role="log"
+              aria-live="polite"
+              aria-label="Chat messages"
+              className="flex-1 overflow-y-auto px-4 py-4"
+            >
               {!activeConversation ? (
                 <div className="flex h-full flex-col items-center justify-center px-6 text-center">
-                  <svg
-                    className="mb-4 h-14 w-14 text-brand-200"
-                    viewBox="0 0 20 20"
-                    fill="currentColor"
-                  >
-                    <path
-                      fillRule="evenodd"
-                      d="M18 10c0 3.866-3.582 7-8 7a8.841 8.841 0 0 1-4.083-.98L2 17l1.338-3.123C2.493 12.767 2 11.434 2 10c0-3.866 3.582-7 8-7s8 3.134 8 7zM7 9H5v2h2V9zm8 0h-2v2h2V9zm-4 0H9v2h2V9z"
-                      clipRule="evenodd"
-                    />
-                  </svg>
+                  <MessageSquare className="mb-4 h-14 w-14 text-brand-200" />
                   <p className="text-lg font-semibold text-brand-800">
                     Select a conversation
                   </p>
@@ -465,13 +774,7 @@ export function ChatPage() {
               ) : activeConversation.messages.length === 0 &&
                 !isStreaming ? (
                 <div className="flex h-full flex-col items-center justify-center px-6 text-center">
-                  <svg
-                    className="mb-4 h-14 w-14 text-brand-200"
-                    viewBox="0 0 20 20"
-                    fill="currentColor"
-                  >
-                    <path d="M17.924 2.617a.997.997 0 0 0-.215-.322l-.004-.004a.997.997 0 0 0-.322-.215c-.13-.054-.275-.076-.425-.076H3.042a1 1 0 0 0-1 1v12c0 .552.448 1 1 1h5.045l1.701 1.7a1 1 0 0 0 1.414 0l1.701-1.7h5.045a1 1 0 0 0 1-1v-12c0-.15-.022-.295-.076-.425a.997.997 0 0 0-.216-.324z" />
-                  </svg>
+                  <Send className="mb-4 h-14 w-14 text-brand-200" />
                   <p className="text-lg font-semibold text-brand-800">
                     No messages yet
                   </p>
@@ -479,45 +782,83 @@ export function ChatPage() {
                     Send a message to begin the conversation
                   </p>
                 </div>
-              ) : (
-                activeConversation.messages.map((msg) => (
-                  <div key={msg.id} className="group">
-                    <MessageBubble
-                      message={msg}
-                      actionStatus={
-                        msg.proposedAction
-                          ? resolvedActions[msg.id] ?? null
-                          : null
-                      }
-                      isFlagged={
-                        msg.flagged || flaggedMessages.has(msg.id)
-                      }
-                      onConfirmReject={handleConfirmReject}
-                      onFlag={handleFlag}
-                      onError={setError}
-                    />
-                  </div>
-                ))
-              )}
+              ) : (() => {
+                const msgs = activeConversation.messages
+                const lastAssistantId = [...msgs]
+                  .reverse()
+                  .find((m) => m.role === 'assistant')?.id
+                const firstInCluster = getClusterInfo(msgs)
 
-              {isStreaming && (
-                <div className="flex gap-3">
-                  <Avatar size="sm" initials="AI" />
-                  <div
-                    className="max-w-[75%] min-w-0 rounded-2xl rounded-tl-md
-                      border border-border bg-surface px-4 py-2.5 text-text"
-                  >
-                    <p className="whitespace-pre-wrap text-sm leading-relaxed">
-                      {streamingContent}
-                      <span className="inline-block h-4 w-1.5 animate-pulse bg-primary ml-0.5 rounded-sm" />
-                    </p>
-                  </div>
-                </div>
-              )}
+                return (
+                  <AnimatePresence initial={false}>
+                    {msgs.map((msg, idx) => {
+                      const isFirst = firstInCluster.has(idx)
+                      return (
+                        <motion.div
+                          key={msg.id}
+                          variants={msgVariants(reduceMotion)}
+                          initial="hidden"
+                          animate="visible"
+                          transition={reduceMotion ? { duration: 0 } : { duration: 0.15, ease: 'easeOut' }}
+                          className={idx > 0 ? (isFirst ? 'mt-4' : 'mt-1') : ''}
+                        >
+                          <MessageBubble
+                            message={msg}
+                            isFirstInCluster={isFirst}
+                            actionStatus={
+                              msg.proposedAction
+                                ? resolvedActions[msg.id] ?? null
+                                : null
+                            }
+                            isFlagged={flaggedMessages.has(msg.id)}
+                            isFailed={failedMessages.has(msg.id)}
+                            isLastAssistant={msg.id === lastAssistantId}
+                            onConfirmReject={handleConfirmReject}
+                            onFlag={handleFlag}
+                            onRetry={handleRetry}
+                            onRegenerate={
+                              msg.role === 'assistant' && msg.id === lastAssistantId
+                                ? () => handleRegenerate(activeId!)
+                                : undefined
+                            }
+                            onError={(msg) => toast.error(msg)}
+                          />
+                        </motion.div>
+                      )
+                    })}
+
+                    {isStreaming && (
+                      <motion.div
+                        key={`streaming-${activeId}`}
+                        variants={msgVariants(reduceMotion)}
+                        initial="hidden"
+                        animate="visible"
+                        transition={reduceMotion ? { duration: 0 } : { duration: 0.15, ease: 'easeOut' }}
+                        className="mt-4"
+                      >
+                        <div className="flex gap-3">
+                          <Avatar size="sm" initials="AI" alt="Assistant" />
+                          <div
+                            className="max-w-[75%] min-w-0 rounded-2xl rounded-tl-md
+                              border border-border bg-surface px-4 py-2.5 text-text"
+                          >
+                            <div className="inline">
+                              <Markdown components={mdComponents}>
+                                {streamingContent}
+                              </Markdown>
+                              <span className="inline-block h-4 w-0.5 animate-blink bg-primary ml-0.5" />
+                            </div>
+                          </div>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                )
+              })()}
 
               {socketError && !isStreaming && (
-                <div className="flex gap-3">
-                  <Avatar size="sm" initials="AI" />
+                <div className="mt-4 flex gap-3" role="alert">
+                  <Avatar size="sm" initials="AI" alt="Assistant" />
                   <div
                     className="max-w-[75%] min-w-0 rounded-2xl rounded-tl-md
                       border border-danger/30 bg-red-50 px-4 py-2.5"
@@ -533,7 +874,7 @@ export function ChatPage() {
               )}
 
               {sending && !isStreaming && (
-                <div className="flex items-center gap-2 text-text-muted">
+                <div className="mt-4 flex items-center gap-2 text-text-muted">
                   <Spinner size="sm" />
                   <span className="text-sm">
                     Assistant is typing\u2026
@@ -541,6 +882,18 @@ export function ChatPage() {
                 </div>
               )}
             </div>
+
+            {showScrollBtn && (
+              <button
+                onClick={scrollToBottom}
+                className="absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full
+                  border border-border bg-surface p-2 text-text-muted shadow-lg
+                  transition-colors hover:text-text focus-visible:ring-2 focus-visible:ring-brand-500"
+                aria-label="Scroll to bottom"
+              >
+                <ChevronDown className="h-5 w-5" />
+              </button>
+            )}
 
             <MessageInput
               onSend={handleSend}
@@ -554,12 +907,6 @@ export function ChatPage() {
           </div>
         )}
       </div>
-
-      <Toast
-        message={toast ?? ''}
-        visible={toast !== null}
-        onClose={() => setToast(null)}
-      />
     </div>
   )
 }

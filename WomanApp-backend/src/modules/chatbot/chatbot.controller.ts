@@ -17,13 +17,13 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-request.interface';
 import { extractRequestContext } from '../auth/auth.utils';
 import { ChatbotService } from './chatbot.service';
-import { ConfirmActionDto } from './dto/confirm-action.dto';
 import { CreateConversationDto } from './dto/create-conversation.dto';
 import {
   ChatConversationResponseDto,
   ConfirmActionResponseDto,
 } from './dto/message-response.dto';
 import { SendMessageDto } from './dto/send-message.dto';
+import { UpdateConversationDto } from './dto/update-conversation.dto';
 
 @ApiTags('chatbot')
 @ApiBearerAuth('access-token')
@@ -57,6 +57,16 @@ export class ChatbotController {
     @Body() dto: SendMessageDto,
   ): Promise<ChatConversationResponseDto> {
     return this.chatbot.sendMessage(user.id, id, dto);
+  }
+
+  @Post('conversations/:id/regenerate')
+  @ChatbotThrottle()
+  @ApiOperation({ summary: 'Regenerate the last assistant response.' })
+  regenerateLastMessage(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+  ): Promise<ChatConversationResponseDto> {
+    return this.chatbot.regenerateLastMessage(user.id, id);
   }
 
   @Post('messages/:messageId/confirm-action')
@@ -99,6 +109,16 @@ export class ChatbotController {
     return this.chatbot.flagMessage(user.id, messageId);
   }
 
+  @Patch('conversations/:id')
+  @ApiOperation({ summary: 'Update a conversation (rename title).' })
+  async updateConversation(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: UpdateConversationDto,
+  ): Promise<ChatConversationResponseDto> {
+    return this.chatbot.updateConversation(user.id, id, dto);
+  }
+
   @Delete('conversations/:id')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Soft-delete a chatbot conversation.' })
@@ -114,17 +134,4 @@ export class ChatbotController {
     );
   }
 
-  @Post('actions')
-  @ApiOperation({ summary: 'Confirm or reject a chatbot-proposed action.' })
-  recordActionDecision(
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() dto: ConfirmActionDto,
-    @Req() request: Request,
-  ): Promise<{ actionId: string; decision: string }> {
-    return this.chatbot.recordActionDecision(
-      user.id,
-      dto,
-      extractRequestContext(request),
-    );
-  }
 }

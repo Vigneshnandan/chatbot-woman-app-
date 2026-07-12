@@ -13,6 +13,7 @@ import { PromptBuilderService } from './prompt/prompt-builder.service';
 import { SafetyFilterService } from './safety/safety-filter.service';
 import { ChatbotToolsService } from './tools/chatbot-tools.service';
 import { ContextBuilderService } from './context/context-builder.service';
+import { KnowledgeRetrievalService } from './knowledge/knowledge-retrieval.service';
 
 @Module({
   imports: [AuditLogModule, MetricsModule, RedisModule, WaterModule, MoodSleepModule, CyclesModule],
@@ -25,6 +26,7 @@ import { ContextBuilderService } from './context/context-builder.service';
     LlmClientService,
     ChatbotToolsService,
     ContextBuilderService,
+    KnowledgeRetrievalService,
   ],
   exports: [ChatbotService],
 })

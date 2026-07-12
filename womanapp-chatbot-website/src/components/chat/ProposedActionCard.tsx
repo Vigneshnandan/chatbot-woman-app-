@@ -1,6 +1,9 @@
 import { useState } from 'react'
+import { motion, AnimatePresence } from 'framer-motion'
 import { apiClient } from '../../lib/api-client'
 import { Button } from '../ui'
+import { Check } from 'lucide-react'
+import { useReducedMotion } from '../../hooks/useReducedMotion'
 import type { ConfirmActionResponse } from '../../types/chat'
 
 interface ProposedActionCardProps {
@@ -42,6 +45,12 @@ export function ProposedActionCard({
   onError,
 }: ProposedActionCardProps) {
   const [acting, setActing] = useState(false)
+  const reduceMotion = useReducedMotion()
+  const mInit = reduceMotion ? false : { opacity: 0, scale: 0.95 }
+  const mAnim = reduceMotion ? {} : { opacity: 1, scale: 1 }
+  const mTrans = reduceMotion
+    ? { duration: 0 }
+    : { duration: 0.15, ease: 'easeOut' as const }
 
   async function handleConfirm() {
     setActing(true)
@@ -74,7 +83,7 @@ export function ProposedActionCard({
   }
 
   return (
-    <div className="mt-3 rounded-xl border border-brand-200 bg-brand-50/50 p-4">
+    <div className="mt-1.5 rounded-xl border border-brand-200 bg-brand-50/50 p-4 shadow-sm">
       <p className="mb-2 text-sm font-semibold text-text">{summary}</p>
 
       <div className="mb-3 space-y-1 text-xs text-text-muted">
@@ -86,47 +95,55 @@ export function ProposedActionCard({
         ))}
       </div>
 
-      {resolved ? (
-        <div className="flex items-center gap-1.5 text-sm font-medium">
-          {resolved.status === 'confirmed' ? (
-            <>
-              <svg
-                className="h-4 w-4 text-green-600"
-                viewBox="0 0 20 20"
-                fill="currentColor"
+      <AnimatePresence mode="wait">
+        {resolved ? (
+          <motion.div
+            key="resolved"
+            initial={mInit}
+            animate={mAnim}
+            transition={mTrans}
+            exit={reduceMotion ? undefined : { opacity: 0, scale: 0.95 }}
+          >
+            <div className="flex items-center gap-1.5 text-sm font-medium">
+              {resolved.status === 'confirmed' ? (
+                <>
+                  <Check className="h-4 w-4 text-green-600" />
+                  <span className="text-green-700">Logged</span>
+                </>
+              ) : (
+                <span className="text-text-muted">Dismissed</span>
+              )}
+            </div>
+          </motion.div>
+        ) : (
+          <motion.div
+            key="pending"
+            initial={mInit}
+            animate={mAnim}
+            transition={mTrans}
+            exit={reduceMotion ? undefined : { opacity: 0, scale: 0.95 }}
+          >
+            <div className="flex gap-2">
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={handleConfirm}
+                loading={acting}
               >
-                <path
-                  fillRule="evenodd"
-                  d="M16.707 5.293a1 1 0 0 1 0 1.414l-8 8a1 1 0 0 1-1.414 0l-4-4a1 1 0 0 1 1.414-1.414L8 12.586l7.293-7.293a1 1 0 0 1 1.414 0z"
-                  clipRule="evenodd"
-                />
-              </svg>
-              <span className="text-green-700">Logged</span>
-            </>
-          ) : (
-            <span className="text-text-muted">Dismissed</span>
-          )}
-        </div>
-      ) : (
-        <div className="flex gap-2">
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={handleConfirm}
-            loading={acting}
-          >
-            Confirm
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={handleReject}
-            disabled={acting}
-          >
-            Reject
-          </Button>
-        </div>
-      )}
+                Confirm
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={handleReject}
+                disabled={acting}
+              >
+                Reject
+              </Button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

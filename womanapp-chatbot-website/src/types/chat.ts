@@ -17,6 +17,7 @@ export interface Message {
 
 export interface Conversation {
   id: string
+  title?: string | null
   createdAt: string
   updatedAt: string
   messages: Message[]

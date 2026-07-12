@@ -27,7 +27,13 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
         lazyConnect: true,
         maxRetriesPerRequest: 2,
         enableReadyCheck: true,
-        retryStrategy: (times) => Math.min(times * 200, 2_000),
+        connectTimeout: 5_000,
+        retryStrategy: (times) => {
+          if (times > 5) {
+            return null; // Give up after 5 retries; allows graceful degradation
+          }
+          return Math.min(times * 200, 2_000);
+        },
       });
       this.client.on('error', (err) =>
         this.logger.error(`Redis client error: ${err.message}`),

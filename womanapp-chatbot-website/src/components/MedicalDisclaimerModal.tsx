@@ -1,3 +1,4 @@
+import { Info } from 'lucide-react'
 import { Button } from './ui'
 
 interface MedicalDisclaimerModalProps {
@@ -15,17 +16,7 @@ export function MedicalDisclaimerModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div className="w-full max-w-md rounded-2xl bg-surface p-6 shadow-xl">
         <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-brand-100">
-          <svg
-            className="h-5 w-5 text-brand-800"
-            viewBox="0 0 20 20"
-            fill="currentColor"
-          >
-            <path
-              fillRule="evenodd"
-              d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0zM9 9a1 1 0 0 0 0 2v3a1 1 0 0 0 1 1h1a1 1 0 0 0 0-2v-3a1 1 0 0 0-1-1H9z"
-              clipRule="evenodd"
-            />
-          </svg>
+          <Info className="h-5 w-5 text-brand-800" />
         </div>
 
         <h2 className="mb-2 text-lg font-semibold text-text">

@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -12,10 +13,6 @@ import { RedisService } from '../../infra/redis/redis.service';
 import { WaterService } from '../water/water.service';
 import { MoodSleepService } from '../mood-sleep/mood-sleep.service';
 import type { RequestContext } from '../auth/auth.utils';
-import {
-  ChatbotActionDecision,
-  ConfirmActionDto,
-} from './dto/confirm-action.dto';
 import { CreateConversationDto } from './dto/create-conversation.dto';
 import {
   ChatConversationResponseDto,
@@ -23,6 +20,7 @@ import {
   ProposedActionDto,
 } from './dto/message-response.dto';
 import { SendMessageDto } from './dto/send-message.dto';
+import { UpdateConversationDto } from './dto/update-conversation.dto';
 import { LlmClientService, type LlmMessage } from './llm/llm-client.service';
 import {
   PromptBuilderService,
@@ -36,10 +34,13 @@ import {
   ChatbotToolsService,
   type ToolName,
 } from './tools/chatbot-tools.service';
+import { KnowledgeRetrievalService } from './knowledge/knowledge-retrieval.service';
 
 type ConversationWithMessages = ChatConversation & { messages: ChatMessage[] };
 
 const CHAT_CACHE_TTL = 86_400;
+
+const ACTION_CLAIM_RE = /\bI(?:'ve| have)? (?:logged|saved|recorded|added|tracked|noted)\b/i;
 
 const CRISIS_RESPONSE =
   'If you are having thoughts of harming yourself or are in crisis, please reach out for support right away. Contact a crisis helpline in your region (e.g., 988 in the US, 111 in the UK, or your local emergency services) or go to the nearest emergency room. You matter, and help is available.';
@@ -64,9 +65,12 @@ export class ChatbotService {
     private readonly tools: ChatbotToolsService,
     private readonly water: WaterService,
     private readonly moodSleep: MoodSleepService,
+    private readonly knowledgeRetrieval: KnowledgeRetrievalService,
   ) {
     this.metrics.registerChatbotMetrics();
   }
+
+  private readonly logger = new Logger(ChatbotService.name);
 
   assertEnabled(): void {
     const chatbot = this.config.getOrThrow<{ enabled: boolean }>('chatbot');
@@ -131,6 +135,32 @@ export class ChatbotService {
     );
   }
 
+  async updateConversation(
+    userId: string,
+    conversationId: string,
+    dto: UpdateConversationDto,
+  ): Promise<ChatConversationResponseDto> {
+    this.assertEnabled();
+
+    const conversation = await this.prisma.chatConversation.findFirst({
+      where: { id: conversationId, userId, deletedAt: null },
+    });
+    if (!conversation) {
+      throw new NotFoundException({
+        code: 'CONVERSATION_NOT_FOUND',
+        message: 'Conversation not found.',
+      });
+    }
+
+    const updated = await this.prisma.chatConversation.update({
+      where: { id: conversationId },
+      data: { title: dto.title },
+      include: { messages: { orderBy: { createdAt: 'asc' } } },
+    });
+
+    return this.mapConversation(updated);
+  }
+
   async sendMessage(
     userId: string,
     conversationId: string,
@@ -178,14 +208,30 @@ export class ChatbotService {
           messages = conversation?.messages ?? [];
           await this.cacheMessages(conversationId, messages);
         }
+
+        const contextChunks = await this.knowledgeRetrieval.retrieve(dto.content);
+
         const history: LlmMessage[] = [
           { role: 'system', content: this.promptBuilder.buildSystemPrompt() },
+        ];
+
+        if (contextChunks.length > 0) {
+          const contextBlock = contextChunks
+            .map((c) => `- ${c.heading}: ${c.content}`)
+            .join('\n');
+          history.push({
+            role: 'system',
+            content: `Relevant app information:\n---\n${contextBlock}\n---\n\nUse the above information to answer accurately if relevant. If the user's question isn't covered by this information, answer using your general knowledge but do not contradict anything stated above.`,
+          });
+        }
+
+        history.push(
           ...messages.map((m) => ({
             role: m.role as 'user' | 'assistant',
             content: m.content,
           })),
           { role: 'user', content: dto.content },
-        ];
+        );
 
         const toolSchemas = this.tools.listAvailableTools();
         const response = await this.llm.getChatResponse(history, toolSchemas);
@@ -211,6 +257,13 @@ export class ChatbotService {
           assistantProvider = response.modelUsed;
           assistantModel = response.modelUsed;
           assistantDegraded = false;
+          if (ACTION_CLAIM_RE.test(assistantContent)) {
+            this.logger.warn(
+              `[PROMPT_COMPLIANCE] LLM claimed action completion without tool call: "${assistantContent.slice(0, 120)}"`,
+            );
+            assistantContent +=
+              ' (Note: Nothing has been saved yet. If you\'d like me to log this, I\'ll ask you to confirm first.)';
+          }
         }
       }
     }
@@ -265,7 +318,169 @@ export class ChatbotService {
     this.metrics.chatbotMessagesTotal.inc({ role: 'assistant' });
     await this.invalidateMessageCache(conversationId);
     await this.cacheConversationTouch(userId);
+
+    if (!conversation.title) {
+      const title = this.generateTitle(conversation.messages);
+      if (title) {
+        const updated = await this.prisma.chatConversation.update({
+          where: { id: conversationId },
+          data: { title },
+          include: { messages: { orderBy: { createdAt: 'asc' } } },
+        });
+        return this.mapConversation(updated);
+      }
+    }
+
     return this.mapConversation(conversation);
+  }
+
+  async regenerateLastMessage(
+    userId: string,
+    conversationId: string,
+  ): Promise<ChatConversationResponseDto> {
+    this.assertEnabled();
+
+    const conversation = await this.prisma.chatConversation.findFirst({
+      where: { id: conversationId, userId, deletedAt: null },
+      include: {
+        messages: {
+          orderBy: { createdAt: 'asc' },
+          take: 50,
+        },
+      },
+    });
+    if (!conversation) {
+      throw new NotFoundException({
+        code: 'CONVERSATION_NOT_FOUND',
+        message: 'Conversation not found.',
+      });
+    }
+
+    const messages = conversation.messages;
+    const lastAssistantIndex = messages
+      .slice()
+      .reverse()
+      .findIndex((m) => m.role === 'assistant');
+    if (lastAssistantIndex === -1) {
+      throw new NotFoundException({
+        code: 'NO_ASSISTANT_MESSAGE',
+        message: 'No assistant message to regenerate.',
+      });
+    }
+
+    const lastAssistantMsg = messages[messages.length - 1 - lastAssistantIndex];
+    const historyMessages = messages.filter(
+      (m) => m.id !== lastAssistantMsg.id,
+    );
+
+    const lastUserMessage = historyMessages
+      .slice()
+      .reverse()
+      .find((m) => m.role === 'user');
+
+    let assistantContent: string;
+    let assistantProvider = 'regeneration';
+    let assistantModel = 'regeneration';
+    let assistantDegraded = true;
+    let proposedActionRaw: ProposedActionDto | null = null;
+
+    const contextChunks = lastUserMessage?.content
+      ? await this.knowledgeRetrieval.retrieve(lastUserMessage.content)
+      : [];
+
+    const history: LlmMessage[] = [
+      { role: 'system', content: this.promptBuilder.buildSystemPrompt() },
+    ];
+
+    if (contextChunks.length > 0) {
+      const contextBlock = contextChunks
+        .map((c) => `- ${c.heading}: ${c.content}`)
+        .join('\n');
+      history.push({
+        role: 'system',
+        content: `Relevant app information:\n---\n${contextBlock}\n---\n\nUse the above information to answer accurately if relevant. If the user's question isn't covered by this information, answer using your general knowledge but do not contradict anything stated above.`,
+      });
+    }
+
+    history.push(
+      ...historyMessages.map((m) => ({
+        role: m.role as 'user' | 'assistant',
+        content: m.content,
+      })),
+    );
+
+    const toolSchemas = this.tools.listAvailableTools();
+    const response = await this.llm.getChatResponse(history, toolSchemas);
+
+    const toolCalls = response.toolCalls;
+    if (toolCalls.length > 0) {
+      const tool = toolCalls[0];
+      const args = this.fillMissingArgs(
+        tool.name as ToolName,
+        tool.arguments,
+        lastUserMessage?.content ?? '',
+      );
+      proposedActionRaw = {
+        actionId: `${tool.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        toolName: tool.name,
+        arguments: args,
+        summary: this.buildActionSummary(tool.name as ToolName, args),
+      };
+      assistantContent =
+        response.text ||
+        `I can help with that. Would you like me to ${proposedActionRaw.summary}?`;
+      assistantProvider = response.modelUsed;
+      assistantModel = response.modelUsed;
+      assistantDegraded = false;
+    } else {
+      assistantContent = response.text;
+      assistantProvider = response.modelUsed;
+      assistantModel = response.modelUsed;
+      assistantDegraded = false;
+      if (ACTION_CLAIM_RE.test(assistantContent)) {
+        this.logger.warn(
+          `[PROMPT_COMPLIANCE] LLM claimed action completion without tool call during regeneration: "${assistantContent.slice(0, 120)}"`,
+        );
+        assistantContent +=
+          ' (Note: Nothing has been saved yet. If you\'d like me to log this, I\'ll ask you to confirm first.)';
+      }
+    }
+
+    const updatedConversation = await this.prisma.$transaction(async (tx) => {
+      await tx.chatMessage.delete({
+        where: { id: lastAssistantMsg.id },
+      });
+
+      await tx.chatMessage.create({
+        data: {
+          conversationId,
+          role: 'assistant',
+          content: assistantContent,
+          flagged: false,
+          metadata: {
+            provider: assistantProvider,
+            model: assistantModel,
+            degraded: assistantDegraded,
+            promptVersion: PROMPT_VERSION,
+            ...(proposedActionRaw
+              ? { proposedAction: proposedActionRaw }
+              : {}),
+          } as unknown as Prisma.InputJsonObject,
+        },
+      });
+
+      return tx.chatConversation.update({
+        where: { id: conversationId },
+        data: { updatedAt: new Date() },
+        include: { messages: { orderBy: { createdAt: 'asc' } } },
+      });
+    });
+
+    this.metrics.chatbotMessagesTotal.inc({ role: 'assistant' });
+    await this.invalidateMessageCache(conversationId);
+    await this.cacheConversationTouch(userId);
+
+    return this.mapConversation(updatedConversation);
   }
 
   async flagMessage(
@@ -432,30 +647,6 @@ export class ChatbotService {
       metadata: { conversationId },
     });
     await this.cacheConversationTouch(userId);
-  }
-
-  async recordActionDecision(
-    userId: string,
-    dto: ConfirmActionDto,
-    context: RequestContext,
-  ): Promise<{ actionId: string; decision: ChatbotActionDecision }> {
-    this.assertEnabled();
-
-    await this.audit.record({
-      userId,
-      action:
-        dto.decision === ChatbotActionDecision.confirm
-          ? 'chatbot_action_confirmed'
-          : 'chatbot_action_rejected',
-      ipAddress: context.ip,
-      userAgent: context.userAgent,
-      metadata: {
-        actionId: dto.actionId,
-        details: dto.details ? (dto.details as Prisma.InputJsonObject) : null,
-      } satisfies Prisma.InputJsonObject,
-    });
-
-    return { actionId: dto.actionId, decision: dto.decision };
   }
 
   private async executeToolAction(
@@ -655,11 +846,23 @@ export class ChatbotService {
     }
   }
 
+  private generateTitle(messages: ChatMessage[]): string | null {
+    const firstUserMsg = messages.find((m) => m.role === 'user');
+    if (!firstUserMsg) return null;
+    const text = firstUserMsg.content.replace(/\s+/g, ' ').trim();
+    if (text.length <= 3) return null;
+    if (text.length <= 40) return text;
+    const truncated = text.slice(0, 40);
+    const lastSpace = truncated.lastIndexOf(' ');
+    return lastSpace > 0 ? truncated.slice(0, lastSpace) : truncated;
+  }
+
   private mapConversation(
     conversation: ConversationWithMessages,
   ): ChatConversationResponseDto {
     return {
       id: conversation.id,
+      title: conversation.title,
       createdAt: conversation.createdAt.toISOString(),
       updatedAt: conversation.updatedAt.toISOString(),
       messages: conversation.messages.map((message) =>
